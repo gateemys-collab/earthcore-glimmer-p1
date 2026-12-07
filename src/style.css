@@ -83,6 +83,25 @@ body {
   --track-line: rgba(235, 224, 198, 0.26);
 }
 
+#hud[data-layer="-2"] {
+  /* -2F 暗河水晶深海青磨砂玻璃主题（无紫色） */
+  --glass-bg: rgba(14, 35, 45, 0.76);
+  --glass-bg-strong: rgba(15, 38, 49, 0.9);
+  --glass-border: rgba(176, 234, 246, 0.2);
+  --glass-shadow: 0 12px 36px rgba(4, 15, 22, 0.46);
+  --ink-primary: #eef9fc;
+  --ink-secondary: #99c5d1;
+  --accent-warm: #f0be6a;
+  --accent-sage: #73d5e6;
+  --accent-jade: #7cdbf0;
+  --chip-bg: rgba(224, 248, 255, 0.08);
+  --btn-hover: rgba(224, 248, 255, 0.15);
+  --active-bg: #7ad7eb;
+  --active-ink: #0f252e;
+  --lack-ink: #eb8a72;
+  --track-line: rgba(176, 234, 246, 0.28);
+}
+
 .glass {
   background: var(--glass-bg);
   backdrop-filter: blur(10px);
@@ -114,6 +133,10 @@ body {
   border-radius: var(--radius-pill);
   font-size: 13px;
   line-height: 1;
+}
+
+.res-item[hidden] {
+  display: none;
 }
 
 .res-item + .res-item {
@@ -155,6 +178,7 @@ body {
 .res-icon[data-svg="wood"] { color: #b67d47; }
 .res-icon[data-svg="mushroom"] { color: var(--accent-jade); }
 .res-icon[data-svg="sap"] { color: #d89038; }
+.res-icon[data-svg="crystal"] { color: #6ad3ea; }
 
 .res-label {
   color: var(--ink-secondary);
@@ -308,6 +332,16 @@ body {
 .depth-btn.active {
   background: var(--active-bg);
   color: var(--active-ink);
+}
+
+.depth-btn.locked {
+  border: 1px dashed var(--glass-border);
+  opacity: 0.88;
+}
+
+.depth-btn.locked:hover {
+  border-color: var(--accent-warm);
+  opacity: 1;
 }
 
 .depth-btn .depth-svg {

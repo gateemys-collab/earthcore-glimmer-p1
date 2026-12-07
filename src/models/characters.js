@@ -23,6 +23,11 @@ function createCarryBundle(mats, kind) {
     const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.34, 7), mats.amberGlass);
     jar.position.y = 0.14;
     bundle.add(jar);
+  } else if (kind === 'crystal') {
+    const prism = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), mats.crystalIce);
+    prism.scale.set(0.75, 1.35, 0.75);
+    prism.position.y = 0.24;
+    bundle.add(prism);
   } else {
     // Glowing mushroom bundle
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.24, 6), mats.mushroomStem);
@@ -322,6 +327,105 @@ export function createSurfaceTraveler(mats, variant = 0) {
     legR,
     carryBundle,
     kind: 'traveler',
+  };
+
+  return enableShadows(root);
+}
+
+/**
+ * -2F Resident: Q-style 1:1 Beaver Boatman Worker (河狸船夫)
+ * Plump warm-brown fur body, cream belly, flat beaver tail, buck-tooth smile, teal captain cap,
+ * and glowing ice-blue crystal held overhead when riding the elevator to 0F!
+ */
+export function createBeaverWorker(mats, variant = 0) {
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.28, 9, 8), mats.beaverFur);
+  torso.scale.set(1.0, 1.05, 0.94);
+  torso.position.y = 0.36;
+  bodyPivot.add(torso);
+
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 7), mats.beaverBelly);
+  belly.position.set(0, 0.34, 0.16);
+  bodyPivot.add(belly);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 10, 9), mats.beaverFur);
+  head.position.y = 0.75;
+  bodyPivot.add(head);
+
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), mats.beaverFur);
+    ear.position.set(sx * 0.2, 0.94, -0.02);
+    bodyPivot.add(ear);
+
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), mats.eyeDark);
+    eye.position.set(sx * 0.095, 0.78, 0.24);
+    bodyPivot.add(eye);
+
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 6), mats.cheekBlush);
+    cheek.scale.set(1.2, 0.72, 0.5);
+    cheek.position.set(sx * 0.165, 0.72, 0.22);
+    bodyPivot.add(cheek);
+  }
+
+  // Cute buck-tooth smile
+  const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.065, 0.045), mats.plasterWarm);
+  tooth.position.set(0, 0.67, 0.26);
+  bodyPivot.add(tooth);
+
+  // Teal boatman cap
+  const cap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.22, 0.27, 0.13, 8),
+    variant % 2 === 0 ? mats.captainCap : mats.tunicOchre
+  );
+  cap.position.set(0, 0.98, 0);
+  bodyPivot.add(cap);
+
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.04, 0.18), mats.woodDark);
+  visor.position.set(0, 0.92, 0.22);
+  bodyPivot.add(visor);
+
+  // Flat paddle tail behind torso
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.11, 0.42, 6), mats.beaverTail);
+  tail.rotation.x = 1.15;
+  tail.scale.set(1.25, 1, 0.34);
+  tail.position.set(0, 0.22, -0.34);
+  bodyPivot.add(tail);
+
+  const armL = new THREE.Group();
+  armL.position.set(-0.27, 0.48, 0);
+  const armLMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.15, 4, 6), mats.beaverFur);
+  armLMesh.position.y = -0.1;
+  armL.add(armLMesh);
+  bodyPivot.add(armL);
+
+  const armR = new THREE.Group();
+  armR.position.set(0.27, 0.48, 0);
+  armR.add(armLMesh.clone());
+  bodyPivot.add(armR);
+
+  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.11, 4, 6), mats.beaverTail);
+  legL.position.set(-0.12, 0.12, 0);
+  bodyPivot.add(legL);
+
+  const legR = legL.clone();
+  legR.position.x = 0.12;
+  bodyPivot.add(legR);
+
+  const carryBundle = createCarryBundle(mats, 'crystal');
+  carryBundle.position.set(0, 1.32, 0.04);
+  bodyPivot.add(carryBundle);
+
+  root.userData.rig = {
+    bodyPivot,
+    armL,
+    armR,
+    legL,
+    legR,
+    carryBundle,
+    kind: 'beaver',
   };
 
   return enableShadows(root);

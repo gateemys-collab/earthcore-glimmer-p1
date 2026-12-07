@@ -4,6 +4,7 @@ import { createMaterialLibrary } from './materials.js';
 import { createLayerRegistry } from './layers/registry.js';
 import { layer0SurfacePlugin } from './layers/layer0_surface.js';
 import { layer1RootsPlugin } from './layers/layer1_roots.js';
+import { layer2RiverPlugin } from './layers/layer2_river.js';
 import { createCentralShaft } from './models/shaft.js';
 import { createSkyDome } from './models/atmosphere.js';
 import { createCameraRig } from './camera.js';
@@ -105,6 +106,7 @@ const mats = createMaterialLibrary();
 const layerRegistry = createLayerRegistry({ scene, mats });
 layerRegistry.register(layer0SurfacePlugin);
 layerRegistry.register(layer1RootsPlugin);
+layerRegistry.register(layer2RiverPlugin);
 layerRegistry.setOnlyVisible(0);
 
 const shaft = createCentralShaft(mats, layerRegistry);
@@ -130,11 +132,14 @@ const cameraRig = createCameraRig({
     shaft.setVisibleLandings((id) => id <= Math.max(fromLayerId, targetLayerId) && id >= Math.min(fromLayerId, targetLayerId));
     shaft.tunnelGroup.visible = true;
     shaft.setTunnelLightsEnabled(true);
+    renderer.shadowMap.autoUpdate = false;
   },
   onAfterTransition(activeLayerId) {
     layerRegistry.setOnlyVisible(activeLayerId);
     shaft.setVisibleLandings((id) => id === activeLayerId);
     shaft.setTunnelLightsEnabled(activeLayerId < 0);
+    renderer.shadowMap.autoUpdate = true;
+    renderer.shadowMap.needsUpdate = true;
     if (uiRef) uiRef.render();
   },
 });
@@ -169,7 +174,7 @@ simRef = sim;
 
 uiRef = createUI({ sim, cameraRig, layerRegistry });
 
-// ---------- RAYCASTING (PLOTS, BUILDINGS, CENTRAL SHAFT & CRITTERS) ----------
+// ---------- RAYCASTING (PLOTS, BUILDINGS, CENTRAL SHAFT, CRITTERS & RIVERBOAT) ----------
 const raycaster = new THREE.Raycaster();
 const pointerNDC = new THREE.Vector2();
 
@@ -209,6 +214,8 @@ canvas.addEventListener('pointerup', (e) => {
     sim.selectShaft();
   } else if (hit.kind === 'critter') {
     sim.boopCritter(hit.critterId);
+  } else if (hit.kind === 'riverboat') {
+    sim.scoopRiverBoat();
   }
 });
 
@@ -230,10 +237,12 @@ let elapsed = 0;
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.05);
+  const camDt = Math.min(rawDt, 0.14);
   elapsed += dt;
 
-  cameraRig.update(dt);
+  cameraRig.update(camDt);
   sim.update(elapsed, dt);
   layerRegistry.updateVisible(elapsed, dt);
 
@@ -245,17 +254,28 @@ animate();
 // Diagnostic & QA hook
 window.__EARTHCORE__ = {
   switchLayer: (layerId, instant = false) => {
-    if (layerId < 0) sim.markVisitedCavern();
+    if (layerId === -1) sim.markVisitedCavern();
+    if (layerId === -2) sim.markVisitedRiver();
     cameraRig.switchLayer(layerId, instant);
     uiRef.syncTheme(layerId);
     uiRef.render();
   },
   selectSlot: (slotId) => sim.selectSlot(slotId),
   selectShaft: () => sim.selectShaft(),
+  selectUnlockLayer: (layerId) => sim.selectUnlockLayer(layerId),
+  unlockLayer: (layerId) => {
+    const ok = sim.unlockLayer(layerId);
+    if (ok) {
+      uiRef.rebuildDepthRuler();
+      uiRef.render();
+    }
+    return ok;
+  },
   upgradeShaft: () => sim.upgradeShaft(cameraRig.currentLayer),
   buildOnSlot: (slotId, type) => sim.buildOnSlot(slotId, type),
   harvestSlot: (slotId) => sim.harvestSlot(slotId),
   boopCritter: (critterId) => sim.boopCritter(critterId),
+  scoopRiverBoat: () => sim.scoopRiverBoat(),
   getStats: () => ({
     layer: cameraRig.currentLayer,
     isTransitioning: cameraRig.isTransitioning,
@@ -265,6 +285,7 @@ window.__EARTHCORE__ = {
     riderCount: sim.riderCount,
     surfaceVisible: layerRegistry.getLayer(0).rootGroup.visible,
     cavernVisible: layerRegistry.getLayer(-1).rootGroup.visible,
+    riverVisible: layerRegistry.getLayer(-2).rootGroup.visible,
     unlockedLayers: layerRegistry.getUnlockedLayers().map((l) => l.id),
     resources: { ...sim.state.resources },
     builtCount: Object.keys(sim.state.plots).length,

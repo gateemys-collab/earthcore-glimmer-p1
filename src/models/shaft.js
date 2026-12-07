@@ -85,14 +85,14 @@ function createCrate(mats, filled = false) {
   return group;
 }
 
-function createStrataWall(mats, width, height, segW, segH, seedOffset = 0) {
+function createStrataWall(mats, width, height, segW, segH, seedOffset = 0, theme = 'earth_moss') {
   const geo = new THREE.PlaneGeometry(width, height, segW, segH);
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
 
-  const cTop = new THREE.Color(0x6e533c);
-  const cMid = new THREE.Color(0x414946);
-  const cBot = new THREE.Color(0x28433c);
+  const cTop = new THREE.Color(theme === 'crystal_water' ? 0x26443d : 0x6e533c);
+  const cMid = new THREE.Color(theme === 'crystal_water' ? 0x213d48 : 0x414946);
+  const cBot = new THREE.Color(theme === 'crystal_water' ? 0x1c4554 : 0x28433c);
   const tmp = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
@@ -148,25 +148,25 @@ function createShaftRootTendril(mats, points, radius = 0.14) {
 
 /**
  * Builds a single modular vertical rock-strata tunnel segment between upperY and lowerY.
- * Ready for infinite floors: each newly unlocked depth appends one segment seamlessly.
+ * Supports themed strata ('earth_moss' for 0F->-1F, 'crystal_water' for -1F->-2F).
  */
-function buildTunnelSegment(mats, upperY, lowerY, lanterns, tunnelLights) {
+function buildTunnelSegment(mats, upperY, lowerY, lanterns, tunnelLights, theme = 'earth_moss') {
   const segGroup = new THREE.Group();
   const span = Math.abs(upperY - lowerY);
-  const tunnelH = Math.max(10, span - 12); // Leaves 10.5 units of vaulted clearance above lower floor
+  const tunnelH = Math.max(10, span - 12);
   const tunnelMidY = upperY - 1.5 - tunnelH * 0.5;
   const halfSpan = 2.35;
 
-  const backWall = createStrataWall(mats, halfSpan * 2.15, tunnelH, 7, 15, 0.5 + Math.abs(upperY));
+  const backWall = createStrataWall(mats, halfSpan * 2.15, tunnelH, 7, 15, 0.5 + Math.abs(upperY), theme);
   backWall.position.set(0, tunnelMidY, -halfSpan);
   segGroup.add(backWall);
 
-  const leftWall = createStrataWall(mats, halfSpan * 1.95, tunnelH, 6, 15, 2.2 + Math.abs(upperY));
+  const leftWall = createStrataWall(mats, halfSpan * 1.95, tunnelH, 6, 15, 2.2 + Math.abs(upperY), theme);
   leftWall.rotation.y = Math.PI / 2;
   leftWall.position.set(-halfSpan, tunnelMidY, -0.25);
   segGroup.add(leftWall);
 
-  const rightWall = createStrataWall(mats, halfSpan * 1.95, tunnelH, 6, 15, 4.1 + Math.abs(upperY));
+  const rightWall = createStrataWall(mats, halfSpan * 1.95, tunnelH, 6, 15, 4.1 + Math.abs(upperY), theme);
   rightWall.rotation.y = -Math.PI / 2;
   rightWall.position.set(halfSpan, tunnelMidY, -0.25);
   segGroup.add(rightWall);
@@ -201,19 +201,37 @@ function buildTunnelSegment(mats, upperY, lowerY, lanterns, tunnelLights) {
     }
   }
 
-  // Dangling organic roots
-  const shaftRoots = [
-    [[-1.95, upperY - 1.8, -1.5], [-2.15, upperY - 6.2, -1.0], [-1.85, upperY - 11.5, -1.6], [-2.05, upperY - 17.5, -1.1]],
-    [[1.95, upperY - 2.4, -1.1], [2.1, upperY - 7.8, -1.6], [1.8, upperY - 13.2, -1.3], [2.05, upperY - 19.2, -0.8]],
-    [[-0.75, upperY - 4.5, -2.1], [-1.15, upperY - 10.8, -1.9], [-0.55, upperY - 16.8, -2.05], [-0.95, upperY - 21.4, -1.7]],
-  ];
-  for (const pts of shaftRoots) {
-    segGroup.add(createShaftRootTendril(mats, pts, 0.14));
+  if (theme === 'crystal_water') {
+    // Embedded glowing ice-blue crystal shards piercing out of the wet slate shaft walls!
+    const shards = [
+      [-2.05, upperY - 5.2, -0.8, 0.24, 1.1, 0.65, mats.crystalIce],
+      [2.05, upperY - 9.4, -1.0, 0.28, 1.35, -0.7, mats.crystalWhite],
+      [-1.1, upperY - 13.8, -2.05, 0.26, 1.2, 0.35, mats.crystalIce],
+      [1.95, upperY - 17.6, -0.6, 0.25, 1.25, -0.78, mats.crystalIce],
+      [-1.95, upperY - 20.2, -1.1, 0.3, 1.4, 0.72, mats.crystalWhite],
+    ];
+    for (const [cx, cy, cz, r, h, rz, mat] of shards) {
+      const sp = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), mat);
+      sp.position.set(cx, cy, cz);
+      sp.rotation.z = rz;
+      sp.rotation.x = 0.22;
+      segGroup.add(sp);
+    }
+  } else {
+    // Dangling organic roots for upper earth/moss shaft
+    const shaftRoots = [
+      [[-1.95, upperY - 1.8, -1.5], [-2.15, upperY - 6.2, -1.0], [-1.85, upperY - 11.5, -1.6], [-2.05, upperY - 17.5, -1.1]],
+      [[1.95, upperY - 2.4, -1.1], [2.1, upperY - 7.8, -1.6], [1.8, upperY - 13.2, -1.3], [2.05, upperY - 19.2, -0.8]],
+      [[-0.75, upperY - 4.5, -2.1], [-1.15, upperY - 10.8, -1.9], [-0.55, upperY - 16.8, -2.05], [-0.95, upperY - 21.4, -1.7]],
+    ];
+    for (const pts of shaftRoots) {
+      segGroup.add(createShaftRootTendril(mats, pts, 0.14));
+    }
   }
 
-  // 3 warm hanging lanterns (2 with intensity-modulated PointLights = zero shader hitch!)
+  // Warm hanging lanterns (use intensity modulation instead of .visible to avoid shader recompiles)
   const specs = [
-    [-1.75, upperY - 6.4, 1.32, 1.1, true],
+    [-1.75, upperY - 6.4, 1.32, 1.1, theme !== 'crystal_water'],
     [1.75, upperY - 12.6, -1.35, 2.7, true],
     [-1.75, upperY - 18.6, 1.32, 4.2, false],
   ];
@@ -427,20 +445,24 @@ export function createCentralShaft(mats, layerRegistry) {
   interactiveGroups.set(0, surfaceHead);
 
   // ---------- BUILD MODULAR TUNNELS & LANDINGS FOR ALL REGISTERED UNDERGROUND LAYERS ----------
+  const tunnelSegments = new Map();
   const layers = layerRegistry.getAllLayers();
   for (let i = 0; i < layers.length; i++) {
     const layer = layers[i];
     if (layer.id === 0) continue;
 
     const prevLayer = layers[i - 1];
-    const seg = buildTunnelSegment(mats, prevLayer.y, layer.y, lanterns, tunnelLights);
+    const seg = buildTunnelSegment(mats, prevLayer.y, layer.y, lanterns, tunnelLights, layer.tunnelTheme);
+    seg.visible = layerRegistry.isUnlocked(layer.id);
+    tunnelSegments.set(layer.id, seg);
     tunnelGroup.add(seg);
 
     // Underground Shaft Landing
     const landing = new THREE.Group();
     landing.position.y = layer.y;
 
-    const apron = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 3.15, 0.38, 8), mats.cavernRockMid);
+    const apronMat = layer.tunnelTheme === 'crystal_water' ? mats.riverSlateMid : mats.cavernRockMid;
+    const apron = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 3.15, 0.38, 8), apronMat);
     apron.position.y = 0.18;
     apron.rotation.y = Math.PI / 8;
     landing.add(apron);
@@ -642,6 +664,14 @@ export function createCentralShaft(mats, layerRegistry) {
       surfaceHead.visible = predicate(0);
       for (const [id, g] of landings.entries()) {
         g.visible = predicate(id);
+      }
+      for (const [id, seg] of tunnelSegments.entries()) {
+        seg.visible = layerRegistry.isUnlocked(id);
+      }
+    },
+    syncUnlockedTunnels() {
+      for (const [id, seg] of tunnelSegments.entries()) {
+        seg.visible = layerRegistry.isUnlocked(id);
       }
     },
     setTunnelLightsEnabled(enabled) {

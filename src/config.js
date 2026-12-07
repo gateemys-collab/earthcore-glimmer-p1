@@ -6,6 +6,7 @@ export const LAYER_STEP = 32;
 export const LAYER_Y = {
   0: 0,
   '-1': -LAYER_STEP,
+  '-2': -LAYER_STEP * 2,
 };
 
 export const ELEVATOR_CYCLE_SECONDS = 15;
@@ -58,6 +59,39 @@ export const LAYER_THEMES = {
     rimIntensity: 0.45,
     exposure: 1.1,
   },
+  '-2': {
+    id: -2,
+    key: 'river',
+    label: '-2F 暗河洞',
+    subtitle: '暗河与水晶溶洞',
+    icon: 'river',
+    bgHex: 0x102833,
+    skyTopHex: 0x091820,
+    skyMidHex: 0x112c38,
+    skyHorizonHex: 0x1b4250,
+    fogHex: 0x102833,
+    fogDensity: 0.0155,
+    sunColor: 0xb6edf7,
+    sunIntensity: 0.92,
+    sunOffset: [14, 26, 12],
+    hemiSky: 0x347488,
+    hemiGround: 0x22323a,
+    hemiIntensity: 1.12,
+    rimColor: 0x6ac9de,
+    rimIntensity: 0.52,
+    exposure: 1.12,
+  },
+};
+
+// Downward exploration unlock requirements ("向下消耗 -> 向上反哺")
+export const LAYER_UNLOCK_INFO = {
+  '-2': {
+    id: -2,
+    title: '向下掘进 · -2F 暗河与水晶溶洞',
+    subtitle: '消耗地表与浅层补给打通深层竖井',
+    desc: '需要原木加固深层井壁、琥珀树汁作为照明燃料，以及探险金币。打通后将解锁青碧地下暗河、冰蓝水晶簇、河狸小船与水力工坊！',
+    cost: { wood: 24, sap: 5, gold: 32 },
+  },
 };
 
 // Central vertical shaft upgrade tiers (visual + economic boost)
@@ -90,7 +124,7 @@ export const SHAFT_UPGRADES = {
     valueMult: 2.0,
     maxPassengers: 2,
     nextCost: null,
-    nextPreview: '已达当前阶段最高等级 · 敬请期待 -2F 暗河与水晶溶洞开拓！',
+    nextPreview: '已达当前阶段最高等级 · 畅享跨层高速生态运力！',
   },
 };
 
@@ -99,9 +133,10 @@ export const RESOURCE_META = {
   wood: { id: 'wood', name: '木材', color: '#9c6e44' },
   mushroom: { id: 'mushroom', name: '荧光菌', color: '#58b89c' },
   sap: { id: 'sap', name: '树汁', color: '#d98a36' },
+  crystal: { id: 'crystal', name: '水晶', color: '#5cc4dc' },
 };
 
-// Building catalog
+// Building catalog across 0F, -1F, and -2F
 export const BUILDINGS = {
   lumber_camp: {
     id: 'lumber_camp',
@@ -119,7 +154,7 @@ export const BUILDINGS = {
     id: 'curio_shop',
     name: '奇物杂货站',
     layer: 0,
-    desc: '接待地表旅人选购奇物，并将居民乘梯运回的地心特产售卖换取金币。',
+    desc: '接待地表旅人选购奇物，并将居民乘梯运回的荧光菌与冰蓝水晶售卖换取高额金币。',
     cost: { gold: 28, wood: 18 },
     produces: 'gold',
     ratePerMin: 10,
@@ -155,7 +190,7 @@ export const BUILDINGS = {
     id: 'root_collector',
     name: '树根采集器',
     layer: -1,
-    desc: '沿古老树根导流，滴落收集温润发光的琥珀树汁。',
+    desc: '沿古老树根导流，滴落收集温润发光的琥珀树汁（也是向下开拓的照明燃料）。',
     cost: { wood: 14, mushroom: 4 },
     produces: 'sap',
     ratePerMin: 10,
@@ -175,11 +210,50 @@ export const BUILDINGS = {
     upgradeBase: { gold: 28, sap: 6 },
     tag: '菌灵居所',
   },
+  // ---------- -2F RIVER & CRYSTAL CAVERN BUILDINGS ----------
+  crystal_mine: {
+    id: 'crystal_mine',
+    name: '声波水晶工棚',
+    layer: -2,
+    desc: '在冰蓝晶脉旁架设暖黄矿灯与采晶木架，持续开采高价值声波水晶，点击可手动采集。',
+    cost: { wood: 16, sap: 3, gold: 16 },
+    produces: 'crystal',
+    ratePerMin: 10,
+    clickYield: 1,
+    upgradeBase: { gold: 28, wood: 16, crystal: 4 },
+    tag: '水晶开采',
+  },
+  waterwheel_mill: {
+    id: 'waterwheel_mill',
+    name: '水力水晶工坊',
+    layer: -2,
+    desc: '借助青碧暗河驱动大木水车自动打磨原石，稳定产出水晶并提升 -2F 全体效率 +20%。',
+    cost: { wood: 20, crystal: 4, gold: 22 },
+    produces: 'crystal',
+    ratePerMin: 14,
+    clickYield: 2,
+    bonusDesc: '水力驱动 · -2F 全体产速 +20%',
+    upgradeBase: { gold: 36, crystal: 8 },
+    tag: '水力自动化',
+  },
+  beaver_dock: {
+    id: 'beaver_dock',
+    name: '河狸船屋',
+    layer: -2,
+    desc: '架设在暗河岸边的暖灯木桩船屋，迎入一位河狸船夫乘梯将冰蓝水晶运回地表卖高价。',
+    cost: { wood: 18, sap: 4, crystal: 3 },
+    produces: null,
+    residentType: 'beaver',
+    bonusDesc: '+1 河狸船夫 · 跨层运送水晶卖高价',
+    upgradeBase: { gold: 34, crystal: 6 },
+    tag: '河狸居所',
+  },
 };
 
 export const BUILD_OPTIONS_BY_LAYER = {
   0: ['camp_cabin', 'lumber_camp', 'curio_shop'],
   '-1': ['mushroom_bed', 'root_collector', 'moss_hollow'],
+  '-2': ['crystal_mine', 'waterwheel_mill', 'beaver_dock'],
 };
 
 export const INITIAL_STRUCTURES = [
@@ -220,6 +294,14 @@ export const BUILD_PLOTS = [
   { slotId: 'p1_right_mid', layer: -1, x: 6.6, z: 1.8, rotY: -0.22, radius: 1.75 },
   { slotId: 'p1_right_far', layer: -1, x: 10.5, z: -0.8, rotY: -0.34, radius: 1.75 },
   { slotId: 'p1_right_back', layer: -1, x: 5.5, z: -3.4, rotY: -0.16, radius: 1.75 },
+
+  // -2F River & Crystal Cavern: 6 waterfront plots (1 starter crystal_mine + 5 empty riverside plots)
+  { slotId: 'p2_left_shore', layer: -2, x: -7.2, z: 0.4, rotY: 0.24, radius: 1.75, starterType: 'crystal_mine' },
+  { slotId: 'p2_left_back', layer: -2, x: -5.8, z: -4.0, rotY: 0.16, radius: 1.75 },
+  { slotId: 'p2_left_far', layer: -2, x: -11.2, z: -2.2, rotY: 0.36, radius: 1.75 },
+  { slotId: 'p2_right_shore', layer: -2, x: 7.2, z: 0.4, rotY: -0.24, radius: 1.75 },
+  { slotId: 'p2_right_back', layer: -2, x: 5.8, z: -4.0, rotY: -0.16, radius: 1.75 },
+  { slotId: 'p2_right_far', layer: -2, x: 11.0, z: -2.0, rotY: -0.34, radius: 1.75 },
 ];
 
 export const CAMPFIRE_POS = { x: -4.2, z: 3.3 };
@@ -230,15 +312,18 @@ export const INITIAL_STATE = {
     wood: 48,
     mushroom: 12,
     sap: 6,
+    crystal: 0,
   },
   shaftLevel: 1,
   unlockedLayers: [0, -1],
   elevatorPending: {
     mushroom: 3,
     sap: 1,
+    crystal: 0,
   },
   manualHarvests: 0,
   visitedCavern: false,
+  visitedRiver: false,
 };
 
 export const STORAGE_KEY = 'earthcore_glimmer_p1_save_v1';
@@ -247,33 +332,47 @@ export const STORAGE_KEY = 'earthcore_glimmer_p1_save_v1';
 export function getActiveQuestText(state, currentLayer) {
   const built0 = Object.values(state.plots).filter((p) => p && p.layer === 0);
   const built1 = Object.values(state.plots).filter((p) => p && p.layer === -1);
+  const built2 = Object.values(state.plots).filter((p) => p && p.layer === -2);
   const hasCabin = built0.some((p) => p.type === 'camp_cabin');
   const hasCollector = built1.some((p) => p.type === 'root_collector');
-  const hasHollow = built1.some((p) => p.type === 'moss_hollow');
+  const unlocked2 = (state.unlockedLayers || []).includes(-2);
+  const hasWheel = built2.some((p) => p.type === 'waterwheel_mill');
 
+  if (currentLayer === -2) {
+    if (!hasWheel) {
+      return '在青碧暗河旁建造【水力水晶工坊】与【河狸船屋】，也可以轻点游弋的河狸小船捞取水晶！';
+    }
+    if ((state.shaftLevel || 1) < 2) {
+      return '点击中央竖井升级【玻璃观光升降梯】，加速运回冰蓝水晶与荧光菌换取高额金币';
+    }
+    return '三层立体生态已贯通 · 河狸船夫与菌灵居民正乘梯将地心水晶与菌菇运回地表卖给旅人';
+  }
   if (state.manualHarvests < 1 && currentLayer === 0) {
     return '点击左侧【林间伐木营地】手动收割木材，或点击带木牌的石圈空地建造【营地木屋】';
   }
   if (!hasCabin) {
     return currentLayer === 0
       ? '点击 0F 石圈空地，建造一座温馨的【营地木屋】'
-      : '可先在洞窟里轻点荧光蜗牛或建造设施，或回 0F 建造【营地木屋】';
+      : '可先轻点荧光蜗牛或探索洞窟，也可回 0F 建造【营地木屋】';
   }
   if (!state.visitedCavern) {
     return '点击右侧深度标尺【-1F 树根洞】，沿垂直岩层井道垂降探索地下生态';
   }
   if (!hasCollector) {
     return currentLayer === -1
-      ? '在 -1F 点击空地建造【树根采集器】，也可以轻点爬行的荧光蜗牛与苔藓甲虫'
+      ? '在 -1F 建造【树根采集器】储备琥珀树汁，为向下开拓 -2F 暗河准备照明燃料'
       : '切换至【-1F 树根洞】建造【树根采集器】收集琥珀树汁';
   }
-  if (!hasHollow) {
-    return currentLayer === -1
-      ? '建造【苔藓树洞屋】迎接新的菌灵小居民，看它抱菌乘梯上地表卖给旅人'
-      : '回到【-1F 树根洞】建造【苔藓树洞屋】，点亮地心微光';
+  if (!unlocked2) {
+    return '点击右侧深度标尺【掘进 -2F】，消耗木材、树汁与金币打通【暗河与水晶溶洞】！';
+  }
+  if (!hasWheel) {
+    return currentLayer === -2
+      ? '在青碧暗河旁建造【水力水晶工坊】，也可以点击游弋的河狸小船捞取水晶！'
+      : '点击右侧【-2F 暗河洞】乘竖井下潜，建造【水力水晶工坊】与【河狸船屋】';
   }
   if ((state.shaftLevel || 1) < 2) {
-    return '点击中央竖井，将其升级为【玻璃观光升降梯】以加速跨层运货与结算';
+    return '点击中央竖井升级【玻璃观光升降梯】，加速运回冰蓝水晶与荧光菌换取高额金币';
   }
-  return '自由扩建聚落与升级竖井 · 菌灵小居民会搭乘电梯把地心奇物运回地表卖给旅人';
+  return '三层立体生态已贯通 · 河狸船夫与菌灵居民正乘梯将地心水晶与菌菇运回地表卖给旅人';
 }

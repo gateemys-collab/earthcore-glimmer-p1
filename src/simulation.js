@@ -6,6 +6,7 @@ import {
   ELEVATOR_CYCLE_SECONDS,
   INITIAL_STATE,
   INITIAL_STRUCTURES,
+  LAYER_UNLOCK_INFO,
   SHAFT_POS,
   SHAFT_UPGRADES,
   STORAGE_KEY,
@@ -14,7 +15,15 @@ import { createPlotRingTexture } from './textures.js';
 import { createCampCabin, createCurioShop, createLumberCamp } from './models/surface.js';
 import { createMossHollow, createMushroomBed, createRootCollector } from './models/cavern.js';
 import {
+  createBeaverDock,
+  createCrystalMine,
+  createRiverBoatWithBeaver,
+  createWaterwheelMill,
+  sampleRiverCenterZ,
+} from './models/river_cavern.js';
+import {
   animateResident,
+  createBeaverWorker,
   createShroomkin,
   createSurfaceArtisan,
   createSurfaceTraveler,
@@ -62,6 +71,7 @@ function cloneDefaultState() {
     plots,
     manualHarvests: 0,
     visitedCavern: false,
+    visitedRiver: false,
   };
 }
 
@@ -74,14 +84,17 @@ function loadSavedState() {
       return cloneDefaultState();
     }
     const base = cloneDefaultState();
+    // Ensure any newly introduced starter plots (like -2F crystal_mine) exist cleanly on old saves
+    const mergedPlots = { ...base.plots, ...parsed.plots };
     return {
       resources: { ...base.resources, ...parsed.resources },
       shaftLevel: Math.max(1, Math.min(3, parsed.shaftLevel || 1)),
       unlockedLayers: Array.isArray(parsed.unlockedLayers) ? parsed.unlockedLayers : [...base.unlockedLayers],
       elevatorPending: { ...base.elevatorPending, ...(parsed.elevatorPending || {}) },
-      plots: { ...parsed.plots },
+      plots: mergedPlots,
       manualHarvests: parsed.manualHarvests || 0,
       visitedCavern: Boolean(parsed.visitedCavern),
+      visitedRiver: Boolean(parsed.visitedRiver),
     };
   } catch {
     return cloneDefaultState();
@@ -91,20 +104,22 @@ function loadSavedState() {
 export function createSimulation({ mats, layerRegistry, shaft, onStateChange, onFloatingText }) {
   const state = loadSavedState();
 
-  // Ensure saved unlocked layers are active in registry & shaft visuals match saved level
   for (const id of state.unlockedLayers) {
     layerRegistry.unlockLayer(id);
   }
   shaft.setUpgradeLevel(state.shaftLevel || 1, false);
+  shaft.syncUnlockedTunnels();
 
-  const interactiveByLayer = new Map(); // layerId -> Array<Object3D>
+  const interactiveByLayer = new Map();
   const plotRecords = new Map();
   const residents = [];
   const travelers = [];
   const critters = [];
+  let riverBoat = null;
 
   const ringTexSurface = createPlotRingTexture('255, 244, 214');
   const ringTexCavern = createPlotRingTexture('164, 238, 212');
+  const ringTexRiver = createPlotRingTexture('152, 234, 250');
 
   function addInteractive(layerId, obj, meta) {
     obj.traverse((c) => {
@@ -114,7 +129,6 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     interactiveByLayer.get(layerId).push(obj);
   }
 
-  // Register Central Shaft click targets for every layer
   for (const layer of layerRegistry.getAllLayers()) {
     const shObj = shaft.getInteractiveForLayer(layer.id);
     if (shObj) {
@@ -137,6 +151,12 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
         return createRootCollector(mats);
       case 'moss_hollow':
         return createMossHollow(mats);
+      case 'crystal_mine':
+        return createCrystalMine(mats);
+      case 'waterwheel_mill':
+        return createWaterwheelMill(mats);
+      case 'beaver_dock':
+        return createBeaverDock(mats);
       default:
         return new THREE.Group();
     }
@@ -149,13 +169,13 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
 
     const emptyDecor = new THREE.Group();
 
-    const padMat = def.layer === 0 ? mats.plotSoil : mats.plotSoilCavern;
+    const padMat = def.layer === 0 ? mats.plotSoil : def.layer === -1 ? mats.plotSoilCavern : mats.plotSoilRiver;
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(def.radius * 0.78, def.radius * 0.88, 0.09, 10), padMat);
     pad.position.y = 0.045;
     pad.receiveShadow = true;
     emptyDecor.add(pad);
 
-    const flagMat = def.layer === 0 ? mats.cobbleStone : mats.cavernRockMid;
+    const flagMat = def.layer === 0 ? mats.cobbleStone : def.layer === -1 ? mats.cavernRockMid : mats.riverSlateMid;
     for (const [fx, fz, fr] of [[-0.42, 0.25, 0.36], [0.36, -0.3, 0.32], [0.08, 0.45, 0.28]]) {
       const flag = new THREE.Mesh(new THREE.CylinderGeometry(fr, fr * 1.08, 0.05, 6), flagMat);
       flag.position.set(fx, 0.09, fz);
@@ -164,8 +184,8 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
       emptyDecor.add(flag);
     }
 
-    const stoneMatA = def.layer === 0 ? mats.pebbleLight : mats.cavernRockMid;
-    const stoneMatB = def.layer === 0 ? mats.cobbleWarm : mats.cavernMoss;
+    const stoneMatA = def.layer === 0 ? mats.pebbleLight : def.layer === -1 ? mats.cavernRockMid : mats.riverSlateMid;
+    const stoneMatB = def.layer === 0 ? mats.cobbleWarm : def.layer === -1 ? mats.cavernMoss : mats.riverSlateDark;
     const stoneCount = 11;
     for (let i = 0; i < stoneCount; i++) {
       const a = (i / stoneCount) * Math.PI * 2 + def.x * 0.13;
@@ -198,17 +218,22 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     plank.castShadow = true;
     signGroup.add(plank);
 
-    if (def.layer < 0) {
+    if (def.layer === -1) {
       const bead = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 6), mats.lanternGlow);
       bead.position.set(0, 0.84, 0);
+      signGroup.add(bead);
+    } else if (def.layer === -2) {
+      const bead = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), mats.crystalIce);
+      bead.position.set(0, 0.86, 0);
       signGroup.add(bead);
     }
     emptyDecor.add(signGroup);
 
+    const auraTex = def.layer === 0 ? ringTexSurface : def.layer === -1 ? ringTexCavern : ringTexRiver;
     const ringMat = new THREE.MeshBasicMaterial({
-      map: def.layer === 0 ? ringTexSurface : ringTexCavern,
+      map: auraTex,
       transparent: true,
-      opacity: def.layer === 0 ? 0.52 : 0.72,
+      opacity: def.layer === 0 ? 0.52 : 0.74,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
@@ -311,19 +336,20 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     return list;
   }
 
-  // ---------- AUTONOMOUS RESIDENTS (INCLUDING REAL CROSS-FLOOR ELEVATOR RIDERS!) ----------
-  const riders = []; // residents currently mounted inside shaft.passengerMount
+  // ---------- AUTONOMOUS RESIDENTS (0F ARTISANS, -1F SHROOMKINS, -2F BEAVERS!) ----------
+  const riders = [];
 
   function spawnResident(homeLayer, variant) {
-    const mesh =
-      homeLayer === 0
-        ? createSurfaceArtisan(mats, variant)
-        : createShroomkin(mats, variant);
+    let mesh;
+    if (homeLayer === 0) mesh = createSurfaceArtisan(mats, variant);
+    else if (homeLayer === -1) mesh = createShroomkin(mats, variant);
+    else mesh = createBeaverWorker(mats, variant);
+
     const layerRec = layerRegistry.getLayer(homeLayer);
     layerRec.contentGroup.add(mesh);
 
     const startX = homeLayer === 0 ? (variant % 2 === 0 ? -5.8 : 5.4) : (variant % 2 === 0 ? -4.2 : 4.2);
-    const startZ = homeLayer === 0 ? 1.8 : 1.5;
+    const startZ = homeLayer === -2 ? 0.6 : 1.6;
     mesh.position.set(startX, 0.05, startZ);
 
     const r = {
@@ -333,7 +359,6 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
       variant,
       phase: Math.random() * Math.PI * 2,
       speed: 2.38 + (variant % 3) * 0.24,
-      // Modes: to_source | harvest_pause | to_dropoff | wait_elevator_up | riding_up | deliver_surface | wait_elevator_down | riding_down | idle_rest
       mode: 'to_source',
       timer: 0,
       moving: true,
@@ -375,25 +400,24 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
       return;
     }
 
-    // Subterranean Shroomkin resident (-1F)
+    // Subterranean workers (-1F Shroomkins & -2F Beavers)
     if (r.mode === 'to_source') {
-      const producers = getLayerSlotsOfTypes(-1, ['mushroom_bed', 'root_collector']);
+      const producerTypes = r.homeLayer === -1 ? ['mushroom_bed', 'root_collector'] : ['crystal_mine', 'waterwheel_mill'];
+      const producers = getLayerSlotsOfTypes(r.homeLayer, producerTypes);
       if (producers.length) {
         const chosen = producers[Math.floor(Math.random() * producers.length)];
         const dirX = chosen.rec.def.x > 0 ? -1.65 : 1.65;
         r.targetPos.set(chosen.rec.def.x + dirX, 0.05, chosen.rec.def.z + 1.15);
       } else {
-        r.targetPos.set(-4.5, 0.05, 1.5);
+        r.targetPos.set(-4.5, 0.05, 0.8);
       }
       r.carrying = false;
       r.moving = true;
     } else if (r.mode === 'to_dropoff') {
-      // Walk right to the -1F elevator boarding apron holding glowing mushroom overhead!
       r.targetPos.set(SHAFT_POS.x + (r.variant % 2 === 0 ? -0.55 : 0.55), 0.05, SHAFT_POS.z + 2.25);
       r.carrying = true;
       r.moving = true;
     } else if (r.mode === 'deliver_surface') {
-      // Just stepped off the elevator on 0F! Walk to Curio Shop to deliver glowing goods!
       const shops = getLayerSlotsOfTypes(0, ['curio_shop']);
       const shop = shops.length ? shops[Math.floor(Math.random() * shops.length)] : null;
       if (shop) r.targetPos.set(shop.rec.def.x - 1.65, 0.05, shop.rec.def.z + 1.65);
@@ -405,12 +429,13 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
       r.carrying = false;
       r.moving = true;
     } else if (r.mode === 'idle_rest') {
-      const hollows = getLayerSlotsOfTypes(-1, ['moss_hollow']);
-      if (hollows.length) {
-        const h = hollows[Math.floor(Math.random() * hollows.length)];
-        r.targetPos.set(h.rec.def.x, 0.05, h.rec.def.z + 2.35);
+      const homeType = r.homeLayer === -1 ? ['moss_hollow'] : ['beaver_dock'];
+      const homes = getLayerSlotsOfTypes(r.homeLayer, homeType);
+      if (homes.length) {
+        const h = homes[Math.floor(Math.random() * homes.length)];
+        r.targetPos.set(h.rec.def.x, 0.05, h.rec.def.z + 2.15);
       } else {
-        r.targetPos.set(SHAFT_POS.x + (r.variant % 2 === 0 ? -2.8 : 2.8), 0.05, SHAFT_POS.z + 2.6);
+        r.targetPos.set(SHAFT_POS.x + (r.variant % 2 === 0 ? -2.8 : 2.8), 0.05, SHAFT_POS.z + 2.3);
       }
       r.carrying = false;
       r.moving = true;
@@ -423,7 +448,7 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     riders.push(r);
     shaft.passengerMount.add(r.mesh);
     r.mesh.position.set(slotX, 0, 0);
-    r.mesh.rotation.y = 0; // Face forward (+Z) proudly waving/carrying while riding!
+    r.mesh.rotation.y = 0;
     r.moving = false;
     r.mode = direction === 'up' ? 'riding_up' : 'riding_down';
   }
@@ -448,14 +473,19 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
   function syncResidents() {
     const desired0 = 2 + getLayerSlotsOfTypes(0, ['camp_cabin']).length;
     const desired1 = 2 + getLayerSlotsOfTypes(-1, ['moss_hollow']).length;
+    const desired2 = layerRegistry.isUnlocked(-2) ? 1 + getLayerSlotsOfTypes(-2, ['beaver_dock']).length : 0;
+
     const current0 = residents.filter((r) => r.homeLayer === 0).length;
     const current1 = residents.filter((r) => r.homeLayer === -1).length;
+    const current2 = residents.filter((r) => r.homeLayer === -2).length;
+
     for (let i = current0; i < desired0; i++) spawnResident(0, i);
     for (let i = current1; i < desired1; i++) spawnResident(-1, i);
+    for (let i = current2; i < desired2; i++) spawnResident(-2, i);
   }
   syncResidents();
 
-  // ---------- 0F VISITING SURFACE TRAVELERS (LIVE CAMP GUESTS!) ----------
+  // ---------- 0F VISITING SURFACE TRAVELERS ----------
   function spawnTravelers() {
     const layer0 = layerRegistry.getLayer(0);
     const entries = [
@@ -466,25 +496,28 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
       const mesh = createSurfaceTraveler(mats, idx);
       layer0.contentGroup.add(mesh);
       mesh.position.set(idx === 0 ? -6.2 : 12.6, 0.05, idx === 0 ? 4.8 : 3.2);
-      const t = {
+      travelers.push({
         mesh,
         variant: idx,
         phase: idx * 2.4,
         speed: 1.95 + idx * 0.15,
-        mode: idx === 0 ? 'to_campfire' : 'to_shop', // to_campfire | admire | to_shop | browse_shop | exit_camp
+        mode: idx === 0 ? 'to_campfire' : 'to_shop',
         timer: 0,
         moving: true,
         carrying: false,
         entryPos: new THREE.Vector3(cfg.startX, 0.05, cfg.startZ),
         exitPos: new THREE.Vector3(cfg.exitX, 0.05, cfg.exitZ),
-        targetPos: new THREE.Vector3(idx === 0 ? CAMPFIRE_POS.x + 1.8 : 9.4, 0.05, idx === 0 ? CAMPFIRE_POS.z + 1.6 : 2.3),
-      };
-      travelers.push(t);
+        targetPos: new THREE.Vector3(
+          idx === 0 ? CAMPFIRE_POS.x + 1.8 : 9.4,
+          0.05,
+          idx === 0 ? CAMPFIRE_POS.z + 1.6 : 2.3
+        ),
+      });
     });
   }
   spawnTravelers();
 
-  // ---------- -1F HEALING SUBTERRANEAN CRITTERS (GLOW SNAILS & MOSS BEETLES) ----------
+  // ---------- -1F CRITTERS (GLOW SNAILS & MOSS BEETLES) ----------
   function spawnCavernCritters() {
     const layer1 = layerRegistry.getLayer(-1);
     const specs = [
@@ -519,15 +552,35 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
   }
   spawnCavernCritters();
 
-  // ---------- ECONOMY, ELEVATOR & UPGRADE STATE ----------
-  let selectedTarget = null; // null | { kind: 'slot', slotId } | { kind: 'shaft' }
+  // ---------- -2F PATROLLING WOODEN RIVERBOAT + BEAVER CAPTAIN ----------
+  function ensureRiverBoat() {
+    if (riverBoat) return;
+    const layer2 = layerRegistry.getLayer(-2);
+    if (!layer2) return;
+    const mesh = createRiverBoatWithBeaver(mats);
+    mesh.position.set(-5.5, -0.1, sampleRiverCenterZ(-5.5));
+    layer2.contentGroup.add(mesh);
+    addInteractive(-2, mesh, { kind: 'riverboat', layer: -2 });
+    riverBoat = {
+      mesh,
+      x: -5.5,
+      dir: 1,
+      speed: 2.1,
+      rockAnim: null,
+      cooldown: 0,
+    };
+  }
+  ensureRiverBoat();
+
+  // ---------- ECONOMY, MULTI-FLOOR ELEVATOR & UNLOCK LOOP ----------
+  let selectedTarget = null;
   let hoveredSlotId = null;
   let saveTimer = 0;
-  let prodAccum = { wood: 0, mushroom: 0, sap: 0, gold: 0 };
+  let prodAccum = { wood: 0, mushroom: 0, sap: 0, gold: 0, crystal: 0 };
   let elevatorTimer = 2.0;
-  let elevatorPhase = 'top_dock';
+  let elevatorDockedLayer = 0; // null when moving, or layerId when docked
   let elevatorHasCargo = false;
-  let elevatorCarry = { mushroom: 0, sap: 0 };
+  let elevatorCarry = { mushroom: 0, sap: 0, crystal: 0 };
   let elevatorNormDepth = 0;
 
   function saveState() {
@@ -543,9 +596,19 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
   }
 
   function getEfficiencyMultiplier(layerId) {
-    const houses = getLayerSlotsOfTypes(layerId, layerId === 0 ? ['camp_cabin'] : ['moss_hollow']);
-    const totalLevels = houses.reduce((sum, h) => sum + (h.data.level || 1), 0);
-    return 1 + totalLevels * 0.15;
+    if (layerId === 0) {
+      const h = getLayerSlotsOfTypes(0, ['camp_cabin']);
+      return 1 + h.reduce((s, x) => s + (x.data.level || 1), 0) * 0.15;
+    }
+    if (layerId === -1) {
+      const h = getLayerSlotsOfTypes(-1, ['moss_hollow']);
+      return 1 + h.reduce((s, x) => s + (x.data.level || 1), 0) * 0.15;
+    }
+    if (layerId === -2) {
+      const w = getLayerSlotsOfTypes(-2, ['waterwheel_mill']);
+      return 1 + w.reduce((s, x) => s + (x.data.level || 1), 0) * 0.2;
+    }
+    return 1;
   }
 
   function getUpgradeCost(type, currentLevel) {
@@ -583,6 +646,28 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     const layerRec = layerRegistry.getLayer(rec.def.layer);
     const worldPos = new THREE.Vector3(rec.def.x, layerRec.y + 2.6, rec.def.z);
     emitFloatAtWorld(worldPos, text, color, rec.def.layer);
+  }
+
+  function unlockLayer(layerId) {
+    const info = LAYER_UNLOCK_INFO[layerId];
+    if (!info || layerRegistry.isUnlocked(layerId)) return false;
+    if (!canAfford(info.cost)) return false;
+
+    spend(info.cost);
+    if (!state.unlockedLayers.includes(layerId)) {
+      state.unlockedLayers.push(layerId);
+    }
+    layerRegistry.unlockLayer(layerId);
+    shaft.syncUnlockedTunnels();
+    if (layerId === -2) {
+      state.visitedRiver = true;
+      state.resources.crystal = Math.max(state.resources.crystal || 0, 2);
+    }
+    syncResidents();
+    ensureRiverBoat();
+    saveState();
+    if (onStateChange) onStateChange();
+    return true;
   }
 
   function buildOnSlot(slotId, type) {
@@ -658,8 +743,8 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     state.manualHarvests += 1;
     rec.bounceAnim = { elapsed: 0, duration: 0.28 };
 
-    const labelMap = { wood: '木材', mushroom: '荧光菌', sap: '树汁', gold: '金币' };
-    const colorMap = { wood: '#e7c18c', mushroom: '#8be8cc', sap: '#ffcb72', gold: '#ffd66b' };
+    const labelMap = { wood: '木材', mushroom: '荧光菌', sap: '树汁', gold: '金币', crystal: '水晶' };
+    const colorMap = { wood: '#e7c18c', mushroom: '#8be8cc', sap: '#ffcb72', gold: '#ffd66b', crystal: '#8be8ff' };
     emitFloatAtSlot(slotId, `+${amount} ${labelMap[def.produces]}`, colorMap[def.produces]);
 
     saveState();
@@ -691,6 +776,25 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     return true;
   }
 
+  function scoopRiverBoat() {
+    if (!riverBoat) return false;
+    riverBoat.rockAnim = { elapsed: 0, duration: 0.52 };
+    const layer2 = layerRegistry.getLayer(-2);
+    if (riverBoat.cooldown <= 0) {
+      riverBoat.cooldown = 3.5;
+      state.resources.crystal = (state.resources.crystal || 0) + 1;
+      emitFloatAtWorld(
+        new THREE.Vector3(riverBoat.mesh.position.x, layer2.y + 1.75, riverBoat.mesh.position.z),
+        '暗河打捞 +1 水晶',
+        '#8eeeff',
+        -2
+      );
+      saveState();
+      if (onStateChange) onStateChange();
+    }
+    return true;
+  }
+
   function selectSlot(slotId) {
     selectedTarget = slotId ? { kind: 'slot', slotId } : null;
     if (onStateChange) onStateChange();
@@ -698,6 +802,11 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
 
   function selectShaft() {
     selectedTarget = { kind: 'shaft' };
+    if (onStateChange) onStateChange();
+  }
+
+  function selectUnlockLayer(layerId) {
+    selectedTarget = { kind: 'unlock_layer', layerId };
     if (onStateChange) onStateChange();
   }
 
@@ -714,115 +823,154 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     }
   }
 
+  function markVisitedRiver() {
+    if (!state.visitedRiver) {
+      state.visitedRiver = true;
+      saveState();
+      if (onStateChange) onStateChange();
+    }
+  }
+
   function resetProgress() {
     localStorage.removeItem(STORAGE_KEY);
     window.location.reload();
   }
 
+  function handleElevatorDockArrival(dockLayerId) {
+    const cfg = getShaftConfig();
+    if (dockLayerId === 0) {
+      for (const r of [...riders]) {
+        if (r.mode === 'riding_up') disembarkElevator(r, 0);
+      }
+      if (elevatorHasCargo) {
+        const shopCount = Math.max(1, getLayerSlotsOfTypes(0, ['curio_shop']).length);
+        const goldEarned = Math.round(
+          (elevatorCarry.mushroom * 2 + elevatorCarry.sap * 4 + elevatorCarry.crystal * 7) *
+            (0.9 + shopCount * 0.2) *
+            cfg.valueMult
+        );
+        if (goldEarned > 0) {
+          state.resources.gold += goldEarned;
+          emitFloatAtWorld(
+            new THREE.Vector3(SHAFT_POS.x, 4.4, SHAFT_POS.z),
+            `升降梯结算 +${goldEarned} 金币`,
+            '#ffe07d',
+            0
+          );
+          if (onStateChange) onStateChange();
+        }
+        elevatorCarry = { mushroom: 0, sap: 0, crystal: 0 };
+        elevatorHasCargo = false;
+      }
+    } else {
+      // Underground floor dock (-1F or -2F)
+      for (const r of [...riders]) {
+        if (r.mode === 'riding_down' && r.homeLayer === dockLayerId) {
+          disembarkElevator(r, dockLayerId);
+        }
+      }
+      if (dockLayerId === -1) {
+        const mLoad = Math.max(1, Math.min(8, Math.floor((state.elevatorPending.mushroom || 0) + 1)));
+        const sLoad = Math.min(6, Math.floor(state.elevatorPending.sap || 0));
+        state.elevatorPending.mushroom = Math.max(0, (state.elevatorPending.mushroom || 0) - mLoad);
+        state.elevatorPending.sap = Math.max(0, (state.elevatorPending.sap || 0) - sLoad);
+        elevatorCarry.mushroom += mLoad;
+        elevatorCarry.sap += sLoad;
+        if (mLoad + sLoad > 0) elevatorHasCargo = true;
+      } else if (dockLayerId === -2) {
+        const cLoad = Math.max(1, Math.min(6, Math.floor((state.elevatorPending.crystal || 0) + 1)));
+        state.elevatorPending.crystal = Math.max(0, (state.elevatorPending.crystal || 0) - cLoad);
+        elevatorCarry.crystal += cLoad;
+        if (cLoad > 0) elevatorHasCargo = true;
+      }
+    }
+  }
+
   function updateElevator(dt) {
     const cfg = getShaftConfig();
-    const cycleLen = ELEVATOR_CYCLE_SECONDS / cfg.speedMult;
-    const dockDur = cycleLen * 0.25;
-    const moveDur = cycleLen * 0.25;
+    const unlocked = layerRegistry.getUnlockedLayers();
+    const deepestId = unlocked[unlocked.length - 1].id;
+    const isThreeFloor = deepestId <= -2;
 
+    const cycleLen = (isThreeFloor ? 21 : ELEVATOR_CYCLE_SECONDS) / cfg.speedMult;
     elevatorTimer = (elevatorTimer + dt) % cycleLen;
-    const t = elevatorTimer;
+    const u = elevatorTimer / cycleLen; // [0..1]
 
-    let nextPhase = elevatorPhase;
-    if (t < dockDur) {
-      nextPhase = 'top_dock';
-      elevatorNormDepth = 0;
-    } else if (t < dockDur + moveDur) {
-      nextPhase = 'descending';
-      elevatorNormDepth = smoothstep((t - dockDur) / moveDur);
-    } else if (t < dockDur * 2 + moveDur) {
-      nextPhase = 'bottom_dock';
-      elevatorNormDepth = 1;
+    let nextDock = null;
+    if (!isThreeFloor) {
+      // 2-floor cycle: 0F <-> -1F
+      if (u < 0.25) {
+        nextDock = 0;
+        elevatorNormDepth = 0;
+      } else if (u < 0.5) {
+        elevatorNormDepth = smoothstep((u - 0.25) / 0.25);
+      } else if (u < 0.75) {
+        nextDock = -1;
+        elevatorNormDepth = 1;
+      } else {
+        elevatorNormDepth = 1 - smoothstep((u - 0.75) / 0.25);
+      }
     } else {
-      nextPhase = 'ascending';
-      elevatorNormDepth = 1 - smoothstep((t - (dockDur * 2 + moveDur)) / moveDur);
-    }
-
-    if (nextPhase !== elevatorPhase) {
-      if (nextPhase === 'bottom_dock') {
-        // Disembark any downward riders returning to -1F
-        for (const r of [...riders]) {
-          if (r.mode === 'riding_down') disembarkElevator(r, -1);
-        }
-        // Load cargo crates
-        const mLoad = Math.max(1, Math.min(8, Math.floor(state.elevatorPending.mushroom + 1)));
-        const sLoad = Math.min(6, Math.floor(state.elevatorPending.sap));
-        state.elevatorPending.mushroom = Math.max(0, state.elevatorPending.mushroom - mLoad);
-        state.elevatorPending.sap = Math.max(0, state.elevatorPending.sap - sLoad);
-        elevatorCarry = { mushroom: mLoad, sap: sLoad };
-        elevatorHasCargo = mLoad + sLoad > 0;
-      } else if (nextPhase === 'top_dock') {
-        // Disembark any upward Shroomkin riders arriving on 0F!
-        for (const r of [...riders]) {
-          if (r.mode === 'riding_up') disembarkElevator(r, 0);
-        }
-        // Settle elevator cargo into Gold
-        if (elevatorHasCargo) {
-          const shopCount = Math.max(1, getLayerSlotsOfTypes(0, ['curio_shop']).length);
-          const goldEarned = Math.round(
-            (elevatorCarry.mushroom * 2 + elevatorCarry.sap * 4) *
-              (0.9 + shopCount * 0.2) *
-              cfg.valueMult
-          );
-          if (goldEarned > 0) {
-            state.resources.gold += goldEarned;
-            emitFloatAtWorld(
-              new THREE.Vector3(SHAFT_POS.x, 4.4, SHAFT_POS.z),
-              `升降梯结算 +${goldEarned} 金币`,
-              '#ffe07d',
-              0
-            );
-            if (onStateChange) onStateChange();
-          }
-          elevatorCarry = { mushroom: 0, sap: 0 };
-          elevatorHasCargo = false;
-        }
+      // 3-floor cycle: 0F -> -1F -> -2F -> 0F
+      if (u < 0.16) {
+        nextDock = 0;
+        elevatorNormDepth = 0;
+      } else if (u < 0.30) {
+        elevatorNormDepth = smoothstep((u - 0.16) / 0.14) * 0.5;
+      } else if (u < 0.44) {
+        nextDock = -1;
+        elevatorNormDepth = 0.5;
+      } else if (u < 0.58) {
+        elevatorNormDepth = 0.5 + smoothstep((u - 0.44) / 0.14) * 0.5;
+      } else if (u < 0.74) {
+        nextDock = -2;
+        elevatorNormDepth = 1;
+      } else {
+        elevatorNormDepth = 1 - smoothstep((u - 0.74) / 0.26);
       }
-      elevatorPhase = nextPhase;
     }
 
-    // Allow waiting residents to board whenever the elevator is docked at their floor!
+    if (nextDock !== null && nextDock !== elevatorDockedLayer) {
+      handleElevatorDockArrival(nextDock);
+    }
+    elevatorDockedLayer = nextDock;
+
+    // Board waiting passengers on whichever floor the elevator is docked at
     const maxP = cfg.maxPassengers || 1;
-    if (elevatorPhase === 'bottom_dock' && riders.length < maxP) {
-      for (const r of residents) {
-        if (r.mode === 'wait_elevator_up' && riders.length < maxP) {
-          boardElevator(r, 'up');
+    if (elevatorDockedLayer !== null && riders.length < maxP) {
+      if (elevatorDockedLayer < 0) {
+        for (const r of residents) {
+          if (r.mode === 'wait_elevator_up' && r.activeLayer === elevatorDockedLayer && riders.length < maxP) {
+            boardElevator(r, 'up');
+          }
         }
-      }
-    } else if (elevatorPhase === 'top_dock' && riders.length < maxP) {
-      for (const r of residents) {
-        if (r.mode === 'wait_elevator_down' && riders.length < maxP) {
-          boardElevator(r, 'down');
+      } else if (elevatorDockedLayer === 0) {
+        for (const r of residents) {
+          if (r.mode === 'wait_elevator_down' && riders.length < maxP) {
+            boardElevator(r, 'down');
+          }
         }
       }
     }
   }
 
   function updateProduction(dt) {
-    const mult0 = getEfficiencyMultiplier(0);
-    const mult1 = getEfficiencyMultiplier(-1);
     let changed = false;
-
     for (const slot of Object.values(state.plots)) {
-      if (!slot) continue;
+      if (!slot || !layerRegistry.isUnlocked(slot.layer)) continue;
       const def = BUILDINGS[slot.type];
       if (!def || !def.produces || !def.ratePerMin) continue;
-      const mult = slot.layer === 0 ? mult0 : mult1;
+      const mult = getEfficiencyMultiplier(slot.layer);
       const perSec = (def.ratePerMin / 60) * (slot.level || 1) * mult;
       prodAccum[def.produces] += perSec * dt;
     }
 
-    for (const key of ['wood', 'mushroom', 'sap', 'gold']) {
+    for (const key of ['wood', 'mushroom', 'sap', 'gold', 'crystal']) {
       if (prodAccum[key] >= 1) {
         const whole = Math.floor(prodAccum[key]);
         prodAccum[key] -= whole;
-        state.resources[key] += whole;
-        if (key === 'mushroom' || key === 'sap') {
+        state.resources[key] = (state.resources[key] || 0) + whole;
+        if (key === 'mushroom' || key === 'sap' || key === 'crystal') {
           state.elevatorPending[key] = Math.min(20, (state.elevatorPending[key] || 0) + whole);
         }
         changed = true;
@@ -870,24 +1018,23 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
           if (r.mode === 'to_source') {
             r.mode = 'harvest_pause';
           } else if (r.mode === 'to_dropoff') {
-            if (r.homeLayer === -1) {
-              // Wait at -1F shaft dock to actually ride the elevator up to 0F!
+            if (r.homeLayer < 0) {
               r.mode = 'wait_elevator_up';
-              r.mesh.rotation.y = Math.PI; // face shaft while waiting
+              r.mesh.rotation.y = Math.PI;
             } else {
               r.carrying = false;
               r.mode = Math.random() > 0.6 ? 'idle_rest' : 'to_source';
               if (r.mode === 'idle_rest') pickNextDestination(r);
             }
           } else if (r.mode === 'deliver_surface') {
-            // Shroomkin delivered its glowing mushroom straight to the 0F Curio Shop!
             r.carrying = false;
-            const bonusGold = Math.round(4 * shaftCfg.valueMult);
+            const isCrystal = r.homeLayer === -2;
+            const bonusGold = Math.round((isCrystal ? 9 : 4) * shaftCfg.valueMult);
             state.resources.gold += bonusGold;
             emitFloatAtWorld(
               new THREE.Vector3(r.mesh.position.x, 2.2, r.mesh.position.z),
-              `菌灵交货 +${bonusGold} 金币`,
-              '#ffe082',
+              isCrystal ? `河狸交晶 +${bonusGold} 金币` : `菌灵交货 +${bonusGold} 金币`,
+              isCrystal ? '#92efff' : '#ffe082',
               0
             );
             if (onStateChange) onStateChange();
@@ -932,7 +1079,6 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
           } else if (tr.mode === 'to_shop') {
             tr.timer = 2.0 + Math.random() * 1.2;
             tr.mode = 'browse_shop';
-            // Traveler buys a glowing souvenir from the Curio Shop!
             tr.carrying = true;
             const shopBonus = 5 + shops.reduce((s, x) => s + (x.data.level || 1), 0);
             state.resources.gold += shopBonus;
@@ -944,7 +1090,6 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
             );
             if (onStateChange) onStateChange();
           } else if (tr.mode === 'exit_camp') {
-            // Re-enter cleanly from woodland edge after short interval
             tr.carrying = false;
             tr.mesh.position.copy(tr.entryPos);
             tr.timer = 2.5 + Math.random() * 2.5;
@@ -1003,6 +1148,39 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     }
   }
 
+  function updateRiverBoat(elapsed, dt) {
+    if (!riverBoat) return;
+    if (riverBoat.cooldown > 0) riverBoat.cooldown = Math.max(0, riverBoat.cooldown - dt);
+
+    riverBoat.x += riverBoat.dir * riverBoat.speed * dt;
+    if (riverBoat.x > 13.0) riverBoat.dir = -1;
+    if (riverBoat.x < -13.0) riverBoat.dir = 1;
+
+    const zNow = sampleRiverCenterZ(riverBoat.x);
+    const zAhead = sampleRiverCenterZ(riverBoat.x + riverBoat.dir * 0.5);
+    const yaw = Math.atan2(-(zAhead - zNow), riverBoat.dir * 0.5);
+
+    riverBoat.mesh.position.set(riverBoat.x, -0.08 + Math.sin(elapsed * 2.4) * 0.04, zNow);
+    let diff = yaw - riverBoat.mesh.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    riverBoat.mesh.rotation.y += diff * Math.min(1, dt * 6);
+
+    const rig = riverBoat.mesh.userData.boat;
+    if (rig) {
+      let extraRock = 0;
+      if (riverBoat.rockAnim) {
+        riverBoat.rockAnim.elapsed += dt;
+        const t = Math.min(1, riverBoat.rockAnim.elapsed / riverBoat.rockAnim.duration);
+        extraRock = Math.sin(t * Math.PI * 3) * (1 - t) * 0.24;
+        if (t >= 1) riverBoat.rockAnim = null;
+      }
+      rig.boatPivot.rotation.x = Math.sin(elapsed * 2.0) * 0.05 + extraRock;
+      rig.boatPivot.rotation.z = Math.cos(elapsed * 1.7) * 0.04;
+      rig.oarPivot.rotation.y = Math.sin(elapsed * 3.8) * 0.52;
+    }
+  }
+
   function updateVisuals(elapsed, dt) {
     const selectedSlotId = selectedTarget && selectedTarget.kind === 'slot' ? selectedTarget.slotId : null;
     for (const [slotId, rec] of plotRecords.entries()) {
@@ -1014,7 +1192,7 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
         rec.ringMesh.scale.setScalar(isSel ? pulse * 1.14 : isHov ? pulse * 1.07 : pulse);
         rec.ringMesh.rotation.z = elapsed * (active ? 0.22 : 0.07);
 
-        const baseOp = rec.def.layer === 0 ? 0.42 : 0.62;
+        const baseOp = rec.def.layer === 0 ? 0.42 : 0.64;
         const targetOp = isSel ? 0.96 : isHov ? 0.82 : baseOp + 0.16 * Math.sin(elapsed * 2.2 + rec.def.z);
         rec.ringMat.opacity += (targetOp - rec.ringMat.opacity) * Math.min(1, dt * 10);
 
@@ -1066,6 +1244,7 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     updateResidents(elapsed, dt);
     updateTravelers(elapsed, dt);
     updateCritters(elapsed, dt);
+    updateRiverBoat(elapsed, dt);
     updateVisuals(elapsed, dt);
 
     saveTimer += dt;
@@ -1096,16 +1275,20 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     getShaftConfig,
     getUpgradeCost,
     canAfford,
+    unlockLayer,
     buildOnSlot,
     upgradeSlot,
     upgradeShaft,
     harvestSlot,
     boopCritter,
+    scoopRiverBoat,
     selectSlot,
     selectShaft,
+    selectUnlockLayer,
     clearSelection,
     setHoveredSlot,
     markVisitedCavern,
+    markVisitedRiver,
     resetProgress,
     update,
   };
