@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
-  <meta name="theme-color" content="#bfe4ee" />
-  <title>地心微光 · 地心挖掘与微光洞窟沙盒</title>
+  <meta name="theme-color" content="#bfe6f0" />
+  <title>地心微光 · 自由雕刻唯美地心沙盒</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpolygon points='12 2 18 9 12 22 6 9' fill='%238be8ff' stroke='%231d3a46' stroke-width='1.5'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="src/style.css" />
   <script type="importmap">
@@ -16,70 +16,66 @@
   </script>
 </head>
 <body>
-  <canvas id="scene-canvas" aria-label="地心微光 3D 全屏挖掘场景"></canvas>
+  <canvas id="scene-canvas" aria-label="地心微光 3D 自由洞穴雕刻场景"></canvas>
 
   <div id="hud" data-layer="0">
-    <!-- Top-Left: Resource Bar + Compact Game Action Chips (Pickaxe, Workers, Orders, Water Pump) -->
+    <!-- Top-Left: Compact Resource Bar + Upgrade/Order Chips -->
     <div class="top-left-stack">
       <div class="resource-bar glass" aria-label="资源概览">
         <div class="res-item" title="金币">
           <span class="res-icon" data-svg="gold"></span>
           <span class="res-label">金币</span>
-          <span class="res-val" id="res-gold">26</span>
+          <span class="res-val" id="res-gold">28</span>
         </div>
         <span class="res-sep"></span>
         <div class="res-item" title="木材">
           <span class="res-icon" data-svg="wood"></span>
           <span class="res-label">木材</span>
-          <span class="res-val" id="res-wood">18</span>
+          <span class="res-val" id="res-wood">20</span>
         </div>
         <span class="res-sep"></span>
         <div class="res-item" title="荧光菌">
           <span class="res-icon" data-svg="mushroom"></span>
           <span class="res-label">荧光菌</span>
-          <span class="res-val" id="res-mushroom">3</span>
+          <span class="res-val" id="res-mushroom">4</span>
         </div>
         <span class="res-sep"></span>
-        <div class="res-item" title="琥珀树汁（洞窟点灯燃料）">
+        <div class="res-item" title="琥珀树汁（自由挂灯燃料）">
           <span class="res-icon" data-svg="sap"></span>
           <span class="res-label">树汁</span>
-          <span class="res-val" id="res-sap">2</span>
+          <span class="res-val" id="res-sap">3</span>
         </div>
         <span class="res-sep"></span>
-        <div class="res-item" id="res-crystal-item" title="声波水晶">
+        <div class="res-item" title="声波水晶">
           <span class="res-icon" data-svg="crystal"></span>
           <span class="res-label">水晶</span>
           <span class="res-val" id="res-crystal">0</span>
         </div>
       </div>
 
-      <div class="synergy-row" aria-label="工具与营地快捷栏">
-        <button class="syn-chip glass" id="btn-pickaxe" title="升级矿镐，加快挖掘并劈开深层硬岩">
-          <span class="syn-svg" data-svg="pickaxe"></span>
-          <span id="chip-pickaxe-text">木镐 Lv.1</span>
+      <div class="synergy-row" aria-label="工具升级与跨层订单">
+        <button class="syn-chip glass" id="btn-tool-up" title="升级雕凿工具，扩大自由挖洞半径">
+          <span class="syn-svg" data-svg="carve"></span>
+          <span id="chip-tool-text">柔光小铲 Lv.1</span>
         </button>
-        <button class="syn-chip glass" id="btn-workers" title="招募更多小居民爬梯协助挖矿">
-          <span class="syn-svg" data-svg="worker"></span>
-          <span id="chip-worker-text">小居民 1人</span>
-        </button>
-        <button class="syn-chip glass" id="btn-order" title="交付地表旅人跨层订单换取金币">
+        <button class="syn-chip glass" id="btn-order" title="交付 0F 地表旅人订单赚取金币">
           <span class="syn-svg" data-svg="order"></span>
           <span id="chip-order-text">旅人订单</span>
         </button>
-        <span class="syn-chip glass static" id="chip-pump" title="深层暗河建成水力水泵后全浅层产速 ×2">
-          <span class="syn-svg" data-svg="water"></span>
-          <span id="chip-pump-text">水力待建</span>
+        <span class="syn-chip glass static" id="chip-wonder" title="朝地下透出的微光挖掘，发现 7 处地心奇观">
+          <span class="syn-svg" data-svg="crystal"></span>
+          <span id="chip-wonder-text">奇观 0/7</span>
         </span>
       </div>
     </div>
 
-    <!-- Top-Right: Excavation Progress + Reset -->
+    <!-- Top-Right: Sculpt Progress + Reset -->
     <div class="top-right-tools">
       <div class="brand-pill glass">
         <strong>地心微光</strong>
-        <span id="progress-badge">已掘 1/45 · 亮灯 0</span>
+        <span id="progress-badge">已雕 3% · 亮灯 0</span>
       </div>
-      <button class="icon-btn glass" id="btn-reset" title="重置存档" aria-label="重置存档">
+      <button class="icon-btn glass" id="btn-reset" title="重置进度" aria-label="重置进度">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
           <path d="M3 3v5h5" />
@@ -87,8 +83,8 @@
       </button>
     </div>
 
-    <!-- Right-Edge Compact Depth Quick-Scroll Ruler -->
-    <nav class="depth-ruler glass" aria-label="地层深度导航">
+    <!-- Right-Edge Compact Depth Ruler -->
+    <nav class="depth-ruler glass" aria-label="深度快捷视野">
       <div class="ruler-track" aria-hidden="true">
         <div class="ruler-line"></div>
         <div class="lift-dot" id="lift-dot" title="当前视野深度"></div>
@@ -96,17 +92,43 @@
       <div class="depth-buttons" id="depth-buttons"></div>
     </nav>
 
-    <!-- Bottom: Single-line Guide Hint -->
-    <div class="quest-bar glass" id="quest-bar">
-      <span class="quest-dot"></span>
-      <span id="quest-text">点击井口下方洞里的【琥珀挂灯】免费开灯，再点击相邻 3D 土块亲手挖洞扩张！</span>
+    <!-- Bottom Creative Dock: Freeform Carve / Place Lamp / Freeform Build / Pan View -->
+    <div class="bottom-dock-wrap" id="bottom-dock-wrap">
+      <!-- Compact hint line above dock -->
+      <div class="quest-pill glass" id="quest-bar">
+        <span class="quest-dot"></span>
+        <span id="quest-text">先点树洞里的【琥珀挂灯】免费开灯，再在土层上按住拖动自由雕出你喜欢的地洞形状！</span>
+      </div>
+
+      <!-- Freeform Building Palette (shown only when "自由建造" tool is active!) -->
+      <div class="build-palette glass" id="build-palette" hidden></div>
+
+      <!-- 4-Mode Creative Sculpting Dock -->
+      <div class="creative-dock glass" role="toolbar" aria-label="创作工具栏">
+        <button class="dock-btn active" data-tool="carve" id="tool-carve">
+          <span class="dock-svg" data-svg="carve"></span>
+          <span>自由挖洞</span>
+        </button>
+        <button class="dock-btn" data-tool="lamp" id="tool-lamp">
+          <span class="dock-svg" data-svg="lamp"></span>
+          <span>挂灯开灯</span>
+        </button>
+        <button class="dock-btn" data-tool="build" id="tool-build">
+          <span class="dock-svg" data-svg="build"></span>
+          <span>自由建造</span>
+        </button>
+        <button class="dock-btn" data-tool="pan" id="tool-pan">
+          <span class="dock-svg" data-svg="pan"></span>
+          <span>拖拽视野</span>
+        </button>
+      </div>
     </div>
 
-    <!-- Contextual Frosted-Glass Action Drawer -->
+    <!-- Contextual Frosted-Glass Modal Drawer (Tool Upgrade / Traveler Orders) -->
     <section class="action-drawer glass" id="action-drawer" aria-live="polite">
       <div class="drawer-header">
         <div>
-          <h2 id="drawer-title">洞窟详情</h2>
+          <h2 id="drawer-title">工坊详情</h2>
           <p id="drawer-sub">选择操作</p>
         </div>
         <button class="drawer-close" id="drawer-close" aria-label="关闭面板">

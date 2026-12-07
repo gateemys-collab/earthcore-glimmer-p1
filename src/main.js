@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { DEPTH_THEMES, buildInitialCells } from './config.js';
+import { DEPTH_THEMES } from './config.js';
 import { createMaterialLibrary } from './materials.js';
 import { createSkyDome } from './models/atmosphere.js';
-import { createDiggableWorld } from './models/world_grid.js';
+import { createOrganicEarthWorld } from './models/organic_earth.js';
 import { createCameraRig } from './camera.js';
 import { createSimulation } from './simulation.js';
 import { createUI } from './ui.js';
@@ -10,7 +10,7 @@ import { createUI } from './ui.js';
 const canvas = document.getElementById('scene-canvas');
 const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
 
-// ---------- RENDERER (Cozy Ghibli/Shinkai ACESFilmic + PCFSoftShadowMap + SRGB) ----------
+// ---------- RENDERER (Dreamy Ghibli/Shinkai ACESFilmic + PCFSoftShadowMap) ----------
 const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: true,
@@ -71,8 +71,8 @@ const sunLight = new THREE.DirectionalLight(DEPTH_THEMES.surface.sunColor, DEPTH
 sunLight.castShadow = true;
 const shadowRes = isMobile ? 1024 : 1536;
 sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-sunLight.shadow.camera.left = -28;
-sunLight.shadow.camera.right = 28;
+sunLight.shadow.camera.left = -30;
+sunLight.shadow.camera.right = 30;
 sunLight.shadow.camera.top = 18;
 sunLight.shadow.camera.bottom = -28;
 sunLight.shadow.camera.near = 4;
@@ -93,12 +93,12 @@ const rimLight = new THREE.DirectionalLight(0x8fd4e8, 0.48);
 rimLight.position.set(-16, 12, -16);
 scene.add(rimLight);
 
-// ---------- SKY DOME, FULL-SCREEN DIGGABLE WORLD, CAMERA & SIMULATION ----------
+// ---------- SKY DOME, ORGANIC SCULPTABLE EARTH, CAMERA & SIMULATION ----------
 const skyDome = createSkyDome();
 scene.add(skyDome.mesh);
 
 const mats = createMaterialLibrary();
-const world = createDiggableWorld(mats, buildInitialCells());
+const world = createOrganicEarthWorld(mats);
 scene.add(world.root);
 
 let uiRef = null;
@@ -133,6 +133,8 @@ const sim = createSimulation({
   world,
   onStateChange() {
     if (uiRef) uiRef.render();
+    // Left-drag pans freely when in 'pan' mode; otherwise left-drag sculpts/places on underground!
+    cameraRig.controls.allowLeftPan = sim.activeTool === 'pan';
   },
   onFloatingText(worldPos, text, color) {
     if (!uiRef) return;
@@ -141,11 +143,21 @@ const sim = createSimulation({
   },
 });
 
+cameraRig.controls.allowLeftPan = sim.activeTool === 'pan';
 uiRef = createUI({ sim, cameraRig });
 
-// ---------- RAYCASTING (SOLID ROCK DIGGING, CAVE LAMPS, CARVED ROOMS & 0F LANDMARKS) ----------
+// ---------- FREEFORM SCULPTING, LANTERN & BUILDING POINTER INTERACTION ----------
 const raycaster = new THREE.Raycaster();
 const pointerNDC = new THREE.Vector2();
+const earthPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.25);
+const planeHitPt = new THREE.Vector3();
+
+function getEarthPoint(clientX, clientY) {
+  pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
+  pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointerNDC, cameraRig.camera);
+  return raycaster.ray.intersectPlane(earthPlane, planeHitPt) ? planeHitPt.clone() : null;
+}
 
 function getHitInteractive(clientX, clientY) {
   pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
@@ -153,65 +165,121 @@ function getHitInteractive(clientX, clientY) {
   raycaster.setFromCamera(pointerNDC, cameraRig.camera);
   const hits = raycaster.intersectObjects(world.interactiveObjects, true);
   for (const h of hits) {
-    // Skip hidden meshes (e.g., hidden solid rock block after it has been dug!)
-    let visible = true;
-    let cur = h.object;
-    while (cur) {
-      if (!cur.visible) {
-        visible = false;
-        break;
-      }
-      cur = cur.parent;
-    }
-    if (!visible) continue;
-    if (h.object.userData && h.object.userData.interactive) {
+    if (h.object.userData && h.object.userData.interactive && h.object.userData.interactive.kind !== 'earth_canvas') {
       return h.object.userData.interactive;
     }
   }
   return null;
 }
 
-canvas.addEventListener('pointerup', (e) => {
-  if (e.button !== 0 && e.pointerType === 'mouse') return;
-  if (cameraRig.controls.lastDragDistance > 8) return;
+let isCarvingStroke = false;
+let lastCarvePt = null;
 
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 && e.pointerType === 'mouse') return;
+  if (sim.activeTool !== 'carve') return;
+
+  // Don't start a carve stroke if user directly tapped a lantern or 0F landmark!
   const hit = getHitInteractive(e.clientX, e.clientY);
-  if (!hit) {
-    sim.clearSelection();
+  if (hit && (hit.kind === 'lantern' || hit.kind === 'sun_tree' || hit.kind === 'order_shop')) {
     return;
   }
 
-  if (hit.kind === 'cell_solid') {
-    sim.clearSelection();
-    sim.digCell(hit.key, true);
-  } else if (hit.kind === 'room_lamp') {
-    sim.toggleRoomLight(hit.key);
-  } else if (hit.kind === 'cell_dug') {
-    const cell = sim.state.cells[hit.key];
-    if (cell && cell.facility) sim.harvestCellFacility(hit.key);
-    sim.selectTarget({ kind: 'cell_dug', key: hit.key });
-  } else if (hit.kind === 'sun_tree') {
-    sim.tapSunTree();
-  } else if (hit.kind === 'forge') {
-    sim.selectTarget({ kind: 'forge' });
-  } else if (hit.kind === 'order_shop') {
-    sim.selectTarget({ kind: 'order' });
+  const pt = getEarthPoint(e.clientX, e.clientY);
+  if (pt && pt.y < -0.5) {
+    isCarvingStroke = true;
+    lastCarvePt = pt.clone();
+    sim.carveAt(pt.x, pt.y, false);
   }
 });
 
 canvas.addEventListener('pointermove', (e) => {
-  if (e.pointerType !== 'mouse') return;
-  const hit = getHitInteractive(e.clientX, e.clientY);
-  canvas.style.cursor = hit ? 'pointer' : 'grab';
-  sim.setHoveredKey(hit && hit.kind === 'cell_solid' ? hit.key : null);
+  const pt = getEarthPoint(e.clientX, e.clientY);
+
+  if (isCarvingStroke && pt && pt.y < -0.5) {
+    if (!lastCarvePt || lastCarvePt.distanceTo(pt) >= 0.72) {
+      sim.carveAt(pt.x, pt.y, true);
+      lastCarvePt = pt.clone();
+    }
+  }
+
+  // Show soft glowing cursor brush ring when hovering underground in carve/lamp/build modes
+  if (pt && pt.y < -0.5 && sim.activeTool !== 'pan') {
+    const r =
+      sim.activeTool === 'carve'
+        ? sim.getToolConfig().brushRadius * 0.92
+        : sim.activeTool === 'lamp'
+        ? 0.85
+        : 1.45;
+    const col =
+      sim.activeTool === 'carve'
+        ? world.isNearCarvedSpace(pt.x, pt.y, 3.3)
+          ? 0xffe49c
+          : 0x8ca6a8
+        : sim.activeTool === 'lamp'
+        ? pt.y < -14.5
+          ? 0x8ef2ff
+          : 0xffd27a
+        : 0x9cf0cc;
+    world.setBrushPreview(true, pt.x, pt.y, r, col);
+    canvas.style.cursor = 'crosshair';
+  } else {
+    world.setBrushPreview(false);
+    canvas.style.cursor = sim.activeTool === 'pan' ? 'grab' : 'pointer';
+  }
 });
+
+window.addEventListener('pointerup', (e) => {
+  if (isCarvingStroke) {
+    isCarvingStroke = false;
+    lastCarvePt = null;
+    return;
+  }
+  if (e.target !== canvas) return;
+  if (e.button !== 0 && e.pointerType === 'mouse') return;
+  if (cameraRig.controls.lastDragDistance > 8) return;
+
+  const hit = getHitInteractive(e.clientX, e.clientY);
+  if (hit) {
+    if (hit.kind === 'lantern') {
+      sim.toggleLanternById(hit.lanternId);
+      return;
+    }
+    if (hit.kind === 'facility' && sim.activeTool !== 'build') {
+      sim.harvestFacilityById(hit.facId);
+      return;
+    }
+    if (hit.kind === 'sun_tree') {
+      sim.tapSunTree();
+      return;
+    }
+    if (hit.kind === 'order_shop') {
+      sim.openModal({ kind: 'order' });
+      return;
+    }
+  }
+
+  const pt = getEarthPoint(e.clientX, e.clientY);
+  if (pt && pt.y < -0.5) {
+    if (sim.activeTool === 'lamp') {
+      sim.placeLanternAt(pt.x, pt.y);
+    } else if (sim.activeTool === 'build') {
+      sim.placeFacilityAt(pt.x, pt.y);
+    }
+  }
+});
+
+// Keyboard WASD / Arrow smooth camera glide so desktop players can carve + scroll simultaneously!
+const keysDown = new Set();
+window.addEventListener('keydown', (e) => keysDown.add(e.key.toLowerCase()));
+window.addEventListener('keyup', (e) => keysDown.delete(e.key.toLowerCase()));
 
 window.addEventListener('resize', () => {
   cameraRig.onResize();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// ---------- MAIN LOOP ----------
+// ---------- MAIN ANIMATION LOOP ----------
 const clock = new THREE.Clock();
 let elapsed = 0;
 
@@ -221,6 +289,12 @@ function animate() {
   const dt = Math.min(rawDt, 0.05);
   const camDt = Math.min(rawDt, 0.12);
   elapsed += dt;
+
+  const panSpd = 12 * dt;
+  if (keysDown.has('a') || keysDown.has('arrowleft')) cameraRig.controls.target.x -= panSpd;
+  if (keysDown.has('d') || keysDown.has('arrowright')) cameraRig.controls.target.x += panSpd;
+  if (keysDown.has('w') || keysDown.has('arrowup')) cameraRig.controls.target.y += panSpd;
+  if (keysDown.has('s') || keysDown.has('arrowdown')) cameraRig.controls.target.y -= panSpd;
 
   cameraRig.update(camDt);
   sim.update(elapsed, dt, cameraRig.controls.target);
@@ -236,24 +310,28 @@ window.__EARTHCORE__ = {
     cameraRig.focusPreset(key, instant);
     uiRef.render();
   },
-  digCell: (key) => sim.digCell(key, true),
-  toggleRoomLight: (key) => sim.toggleRoomLight(key),
-  buildFacilityInCell: (key, fac) => sim.buildFacilityInCell(key, fac),
-  tapSunTree: () => sim.tapSunTree(),
-  upgradePickaxe: () => sim.upgradePickaxe(),
-  hireWorker: () => sim.hireWorker(),
+  setActiveTool: (t) => sim.setActiveTool(t),
+  carvePath: (pts) => {
+    let carved = 0;
+    for (const [x, y] of pts) {
+      if (sim.carveAt(x, y, true)) carved += 1;
+    }
+    return carved;
+  },
+  toggleLanternById: (id) => sim.toggleLanternById(id),
+  placeLanternAt: (x, y) => sim.placeLanternAt(x, y),
+  placeFacilityAt: (x, y, type) => sim.placeFacilityAt(x, y, type),
+  upgradeCarveTool: () => sim.upgradeCarveTool(),
   deliverOrder: () => sim.deliverOrder(),
-  selectTarget: (t) => sim.selectTarget(t),
+  tapSunTree: () => sim.tapSunTree(),
   getStats: () => ({
     depthZone: cameraRig.depthZone,
-    targetX: Number(cameraRig.controls.target.x.toFixed(2)),
-    targetY: Number(cameraRig.controls.target.y.toFixed(2)),
-    dugCount: sim.getDugCount(),
+    activeTool: sim.activeTool,
+    carvedPct: sim.state.carvedAreaPct,
     litCount: sim.getLitCount(),
-    pickaxeLevel: sim.state.pickaxeLevel,
-    workers: sim.getTotalWorkerCapacity(),
-    isWaterPumping: sim.isWaterPumping(),
-    ordersCompleted: sim.state.ordersCompleted,
+    discoveredWonders: [...sim.state.discoveredWonders],
+    facilityCount: sim.state.facilities.length,
+    toolLevel: sim.state.toolLevel,
     resources: { ...sim.state.resources },
     drawCalls: renderer.info.render.calls,
     triangles: renderer.info.render.triangles,

@@ -109,7 +109,6 @@ body {
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   color: var(--ink-primary);
-  transition: background 0.4s var(--ease-out), border-color 0.4s var(--ease-out), color 0.3s ease;
 }
 
 /* ---------- TOP-LEFT STACK (RESOURCE BAR + COMPACT SYNERGY CHIPS) ---------- */
@@ -786,17 +785,166 @@ body {
   clip: rect(0, 0, 0, 0);
 }
 
+/* ---------- BOTTOM CREATIVE SCULPTING DOCK & FREEFORM BUILD PALETTE ---------- */
+.bottom-dock-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  transition: opacity 0.24s var(--ease-out), transform 0.24s var(--ease-out);
+}
+
+.bottom-dock-wrap.hidden {
+  opacity: 0;
+  transform: translate(-50%, 16px);
+}
+
+.quest-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 15px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  color: var(--ink-primary);
+  max-width: min(84vw, 680px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+}
+
+.creative-dock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-pill);
+  pointer-events: auto;
+}
+
+.dock-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-primary);
+  opacity: 0.85;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 15px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease-out), opacity 0.16s ease;
+}
+
+.dock-btn:hover {
+  background: var(--btn-hover);
+  opacity: 1;
+}
+
+.dock-btn.active {
+  background: var(--active-bg);
+  color: var(--active-ink);
+  opacity: 1;
+}
+
+.dock-svg,
+.pal-svg {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dock-svg svg,
+.pal-svg svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.build-palette {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 18px;
+  max-width: min(92vw, 760px);
+  overflow-x: auto;
+  pointer-events: auto;
+}
+
+.build-palette[hidden] {
+  display: none;
+}
+
+.pal-item {
+  appearance: none;
+  border: 1px solid var(--glass-border);
+  background: var(--chip-bg);
+  color: var(--ink-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  flex-shrink: 0;
+}
+
+.pal-item.active {
+  background: var(--active-bg);
+  color: var(--active-ink);
+  border-color: transparent;
+}
+
+.pal-item.active .cost-chip.ok {
+  color: var(--active-ink);
+}
+
+.pal-item.lack {
+  opacity: 0.72;
+}
+
+.pal-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pal-meta strong {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.pal-costs {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+}
+
 /* ---------- COMPACT MOBILE LANDSCAPE ADAPTATION ---------- */
 @media (max-height: 520px), (max-width: 860px) {
-  .resource-bar {
-    top: 10px;
-    left: 10px;
-    padding: 4px 8px;
-    gap: 2px;
-  }
+  .top-left-stack { top: 10px; left: 10px; }
+  .resource-bar { padding: 4px 8px; gap: 2px; }
   .res-label { display: none; }
   .res-item { padding: 3px 6px; gap: 4px; }
-  .top-right { top: 10px; right: 10px; }
+  .top-right-tools { top: 10px; right: 10px; }
   .brand-pill { display: none; }
   .depth-ruler {
     right: 10px;
@@ -807,11 +955,7 @@ body {
     min-width: 92px;
     padding: 7px 9px;
   }
-  .quest-bar {
-    bottom: 10px;
-    padding: 7px 14px;
-    font-size: 12px;
-  }
+  .dock-btn { padding: 6px 11px; font-size: 12px; }
   .action-drawer {
     bottom: 10px;
     width: calc(100vw - 135px);
@@ -820,3 +964,4 @@ body {
   .build-desc { display: none; }
   .inspect-row { flex-direction: column; align-items: stretch; gap: 8px; }
 }
+

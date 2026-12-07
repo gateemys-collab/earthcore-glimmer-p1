@@ -31,6 +31,7 @@ export class OrbitControls {
     this.rotateSpeed = 0.45;
     this.zoomSpeed = 0.9;
     this.panSpeed = 1.05;
+    this.allowLeftPan = true;
 
     this.panBounds = {
       minX: -18,
@@ -94,11 +95,13 @@ export class OrbitControls {
 
     if (this._pointers.size === 1) {
       if (e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey)) {
-        this._state = 'tilt';
-        this._startPt.set(e.clientX, e.clientY);
-      } else if (e.button === 0 || e.pointerType === 'touch') {
         this._state = 'pan';
         this._startPt.set(e.clientX, e.clientY);
+      } else if ((e.button === 0 || e.pointerType === 'touch') && this.allowLeftPan) {
+        this._state = 'pan';
+        this._startPt.set(e.clientX, e.clientY);
+      } else {
+        this._state = 'none';
       }
     } else if (this._pointers.size === 2) {
       const m = this._getPinchMetrics();
