@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA_PRESETS, LAYER_THEMES, LAYER_Y } from './config.js';
+import { CAMERA_PRESETS, DEPTH_THEMES } from './config.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 
 function easeInOutCubic(t) {
@@ -7,11 +7,10 @@ function easeInOutCubic(t) {
 }
 
 /**
- * Continuous 360° Cross-Section Camera Rig.
- * - All 3 floors (0F, -1F, -2F) stay visible simultaneously.
- * - Users drag vertically to glide across caves, drag horizontally for 360° orbit,
- *   and pinch/scroll to zoom between close-up cave views and full 3-floor overview.
- * - Atmosphere (sky dome, fog, directional & hemisphere lights) continuously blends with target.y!
+ * Full-Screen Cross-Section Camera Rig.
+ * - Starts framed with sunny 0F meadow filling the upper third & rich diggable earth filling the lower two-thirds!
+ * - Smoothly pans X/Y across the full-screen earth & caves without ever exposing void edges.
+ * - Continuously blends sky dome, fog & warm-cool lighting as you scroll deeper underground.
  */
 export function createCameraRig({
   canvas,
@@ -21,59 +20,51 @@ export function createCameraRig({
   sunLight,
   hemiLight,
   rimLight,
-  onActiveLayerChange,
+  onDepthZoneChange,
 }) {
   const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
-  const camera = new THREE.PerspectiveCamera(32, aspect, 0.5, 360);
+  const camera = new THREE.PerspectiveCamera(30, aspect, 0.5, 320);
 
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
-  controls.dampingFactor = 0.085;
-  controls.minPolarAngle = Math.PI / 4.2;
+  controls.dampingFactor = 0.1;
+  controls.minDistance = 21;
+  controls.maxDistance = 44;
+  controls.minPolarAngle = Math.PI / 2.65;
   controls.maxPolarAngle = Math.PI / 2.02;
-  controls.minDistance = 20;
-  controls.maxDistance = 94;
+  controls.minAzimuthAngle = -0.32;
+  controls.maxAzimuthAngle = 0.32;
   controls.panBounds = {
-    minX: -9,
-    maxX: 9,
-    minY: -26.8,
+    minX: -18,
+    maxX: 18,
+    minY: -22.5,
     maxY: 2.2,
-    minZ: -8,
-    maxZ: 8,
+    minZ: -1.5,
+    maxZ: 1.5,
   };
 
-  function adjustDistForAspect(baseDist, asp) {
-    if (asp < 1.55) {
-      return Math.min(92, baseDist * (1.58 / Math.max(asp, 0.8)));
-    }
-    return baseDist;
-  }
-
   let glide = null;
-  let activeLayer = 0;
-  let activePreset = 'overview';
+  let depthZone = 'surface'; // 'surface' | 'shallow' | 'deep'
 
   controls.onUserInteract = () => {
     glide = null;
   };
 
-  // Scratch colors for zero-GC continuous atmospheric blending
   const cA = new THREE.Color();
   const cB = new THREE.Color();
   const tmpOffset = new THREE.Vector3();
   const tmpSpherical = new THREE.Spherical();
 
-  function setCameraImmediate(preset) {
-    const dist = adjustDistForAspect(preset.distance, window.innerWidth / Math.max(window.innerHeight, 1));
-    controls.target.set(0, preset.y, 0);
-    tmpSpherical.set(dist, preset.phi, preset.theta ?? 0.12);
+  function setImmediate(p) {
+    controls.target.set(p.x ?? 0, p.y, 0);
+    tmpSpherical.set(p.distance, p.phi, p.theta ?? 0);
     tmpOffset.setFromSpherical(tmpSpherical);
     camera.position.copy(controls.target).add(tmpOffset);
     controls.resetDeltas();
     controls.update();
   }
 
-  setCameraImmediate(CAMERA_PRESETS.start);
+  setImmediate(CAMERA_PRESETS.start);
 
   function blendColor(target, hexA, hexB, t) {
     cA.setHex(hexA);
@@ -81,92 +72,63 @@ export function createCameraRig({
     target.copy(cA).lerp(cB, t);
   }
 
-  function applyContinuousAtmosphere(y) {
-    const t0 = LAYER_THEMES[0];
-    const t1 = LAYER_THEMES['-1'];
-    const t2 = LAYER_THEMES['-2'];
+  function applyAtmosphere(y) {
+    const tSurf = DEPTH_THEMES.surface;
+    const tShal = DEPTH_THEMES.shallow;
+    const tDeep = DEPTH_THEMES.deep;
 
-    // Normalize y across [0, -13.5, -27.0]
-    let from = t0;
-    let to = t1;
+    let from = tSurf;
+    let to = tShal;
     let k = 0;
-    if (y >= LAYER_Y['-1']) {
-      from = t0;
-      to = t1;
-      k = THREE.MathUtils.clamp((LAYER_Y[0] - y) / Math.abs(LAYER_Y['-1']), 0, 1);
-    } else {
-      from = t1;
-      to = t2;
-      k = THREE.MathUtils.clamp((LAYER_Y['-1'] - y) / Math.abs(LAYER_Y['-2'] - LAYER_Y['-1']), 0, 1);
-    }
 
-    // Keep overview zoomed-out atmosphere pleasantly balanced (soft morning-to-dusk sky glow)
-    const dist = camera.position.distanceTo(controls.target);
-    const overviewMix = THREE.MathUtils.clamp((dist - 50) / 18, 0, 0.55);
+    if (y >= -10) {
+      from = tSurf;
+      to = tShal;
+      // Keep sunny bright blue sky while 0F meadow is visible in the upper viewport!
+      k = THREE.MathUtils.clamp((-3.5 - y) / 8.0, 0, 1);
+    } else {
+      from = tShal;
+      to = tDeep;
+      k = THREE.MathUtils.clamp((-10 - y) / 9.5, 0, 1);
+    }
 
     blendColor(scene.background, from.bgHex, to.bgHex, k);
-    if (overviewMix > 0) {
-      cA.setHex(0x8bc2d6);
-      scene.background.lerp(cA, overviewMix * 0.55);
-    }
-
     blendColor(scene.fog.color, from.fogHex, to.fogHex, k);
-    if (overviewMix > 0) {
-      cA.setHex(0x9acbd8);
-      scene.fog.color.lerp(cA, overviewMix * 0.5);
-    }
-    scene.fog.density = THREE.MathUtils.lerp(from.fogDensity, to.fogDensity, k) * (1 - overviewMix * 0.45);
+    scene.fog.density = THREE.MathUtils.lerp(from.fogDensity, to.fogDensity, k);
 
     blendColor(skyDome.material.uniforms.uTopColor.value, from.skyTopHex, to.skyTopHex, k);
     blendColor(skyDome.material.uniforms.uMidColor.value, from.skyMidHex, to.skyMidHex, k);
     blendColor(skyDome.material.uniforms.uBottomColor.value, from.skyHorizonHex, to.skyHorizonHex, k);
-    if (overviewMix > 0) {
-      cA.setHex(0x5da9d4);
-      skyDome.material.uniforms.uTopColor.value.lerp(cA, overviewMix * 0.6);
-      cB.setHex(0x285663);
-      skyDome.material.uniforms.uBottomColor.value.lerp(cB, overviewMix * 0.35);
-    }
-    skyDome.mesh.position.y = y;
+    skyDome.mesh.position.y = Math.max(-6, y);
 
     blendColor(sunLight.color, from.sunColor, to.sunColor, k);
     sunLight.intensity = THREE.MathUtils.lerp(from.sunIntensity, to.sunIntensity, k);
-    sunLight.position.set(18, y + 26, 15);
-    sunLight.target.position.set(0, y, 0);
+    sunLight.position.set(controls.target.x + 16, y + 24, 18);
+    sunLight.target.position.set(controls.target.x, y, -1);
     sunLight.target.updateMatrixWorld();
 
     blendColor(hemiLight.color, from.hemiSky, to.hemiSky, k);
     blendColor(hemiLight.groundColor, from.hemiGround, to.hemiGround, k);
     hemiLight.intensity = THREE.MathUtils.lerp(from.hemiIntensity, to.hemiIntensity, k);
 
-    blendColor(rimLight.color, from.rimColor, to.rimColor, k);
-    rimLight.intensity = THREE.MathUtils.lerp(from.rimIntensity, to.rimIntensity, k);
-    rimLight.position.set(-18, y + 12, -16);
+    renderer.toneMappingExposure = 1.12;
 
-    renderer.toneMappingExposure = THREE.MathUtils.lerp(from.exposure, to.exposure, k);
-
-    // Derive nearest layer for HUD theming & contextual hints
-    const nextLayer = y > -6.6 ? 0 : y > -20.2 ? -1 : -2;
-    const nextPreset = dist > 56 ? 'overview' : String(nextLayer);
-    if (nextLayer !== activeLayer || nextPreset !== activePreset) {
-      activeLayer = nextLayer;
-      activePreset = nextPreset;
-      if (onActiveLayerChange) onActiveLayerChange(activeLayer, activePreset);
+    const nextZone = y > -5.8 ? 'surface' : y > -13.5 ? 'shallow' : 'deep';
+    if (nextZone !== depthZone) {
+      depthZone = nextZone;
+      if (onDepthZoneChange) onDepthZoneChange(depthZone);
     }
   }
 
-  applyContinuousAtmosphere(controls.target.y);
+  applyAtmosphere(controls.target.y);
 
   function focusPreset(key, instant = false) {
-    const preset = CAMERA_PRESETS[key];
-    if (!preset) return;
-
-    const asp = window.innerWidth / Math.max(window.innerHeight, 1);
-    const toRadius = adjustDistForAspect(preset.distance, asp);
-
+    const p = CAMERA_PRESETS[key];
+    if (!p) return;
     if (instant) {
-      setCameraImmediate(preset);
+      setImmediate(p);
       glide = null;
-      applyContinuousAtmosphere(controls.target.y);
+      applyAtmosphere(controls.target.y);
       return;
     }
 
@@ -176,15 +138,15 @@ export function createCameraRig({
 
     glide = {
       elapsed: 0,
-      duration: 0.85,
+      duration: 0.72,
       fromTarget: controls.target.clone(),
-      toTarget: new THREE.Vector3(0, preset.y, 0),
+      toTarget: new THREE.Vector3(p.x ?? controls.target.x, p.y, 0),
       fromRadius: tmpSpherical.radius,
-      toRadius,
+      toRadius: p.distance,
       fromPhi: tmpSpherical.phi,
-      toPhi: preset.phi,
+      toPhi: p.phi,
       fromTheta: tmpSpherical.theta,
-      toTheta: Math.abs(tmpSpherical.theta) > Math.PI * 0.7 ? tmpSpherical.theta : preset.theta ?? tmpSpherical.theta,
+      toTheta: p.theta ?? 0,
     };
   }
 
@@ -204,20 +166,15 @@ export function createCameraRig({
       camera.position.copy(controls.target).add(tmpOffset);
       camera.lookAt(controls.target);
 
-      if (rawT >= 1) {
-        glide = null;
-      }
+      if (rawT >= 1) glide = null;
     } else {
       controls.update();
     }
-
-    applyContinuousAtmosphere(controls.target.y);
+    applyAtmosphere(controls.target.y);
   }
 
   function onResize() {
-    const w = window.innerWidth;
-    const h = Math.max(window.innerHeight, 1);
-    camera.aspect = w / h;
+    camera.aspect = window.innerWidth / Math.max(window.innerHeight, 1);
     camera.updateProjectionMatrix();
   }
 
@@ -225,20 +182,13 @@ export function createCameraRig({
     camera,
     controls,
     focusPreset,
-    switchLayer: focusPreset,
     update,
     onResize,
-    get currentLayer() {
-      return activeLayer;
+    get depthZone() {
+      return depthZone;
     },
-    get activePreset() {
-      return activePreset;
-    },
-    get isTransitioning() {
-      return Boolean(glide);
-    },
-    get cameraNormDepth() {
-      return THREE.MathUtils.clamp((LAYER_Y[0] - controls.target.y) / Math.abs(LAYER_Y['-2']), 0, 1);
+    get normDepth() {
+      return THREE.MathUtils.clamp((2.2 - controls.target.y) / 24.7, 0, 1);
     },
   };
 }

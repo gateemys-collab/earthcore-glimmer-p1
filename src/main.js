@@ -1,9 +1,8 @@
 import * as THREE from 'three';
-import { LAYER_THEMES } from './config.js';
+import { DEPTH_THEMES, buildInitialCells } from './config.js';
 import { createMaterialLibrary } from './materials.js';
 import { createSkyDome } from './models/atmosphere.js';
-import { createCrossSectionDiorama } from './models/diorama.js';
-import { createCentralShaft } from './models/shaft.js';
+import { createDiggableWorld } from './models/world_grid.js';
 import { createCameraRig } from './camera.js';
 import { createSimulation } from './simulation.js';
 import { createUI } from './ui.js';
@@ -11,7 +10,7 @@ import { createUI } from './ui.js';
 const canvas = document.getElementById('scene-canvas');
 const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
 
-// ---------- RENDERER (ACESFilmic + PCFSoftShadowMap + SRGB) ----------
+// ---------- RENDERER (Cozy Ghibli/Shinkai ACESFilmic + PCFSoftShadowMap + SRGB) ----------
 const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: true,
@@ -21,22 +20,22 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = LAYER_THEMES[0].exposure;
+renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-// ---------- SCENE & SOFT PROCEDURAL PMREM ENVIRONMENT ----------
+// ---------- SCENE & SOFT PMREM ENVIRONMENT ----------
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(LAYER_THEMES[0].bgHex);
-scene.fog = new THREE.FogExp2(LAYER_THEMES[0].fogHex, LAYER_THEMES[0].fogDensity);
+scene.background = new THREE.Color(DEPTH_THEMES.surface.bgHex);
+scene.fog = new THREE.FogExp2(DEPTH_THEMES.surface.fogHex, DEPTH_THEMES.surface.fogDensity);
 
 function buildSoftEnvMap() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x9bd2e0);
+  envScene.background = new THREE.Color(0xbce3ec);
 
   const warmPanel = new THREE.Mesh(
-    new THREE.PlaneGeometry(24, 24),
+    new THREE.PlaneGeometry(26, 26),
     new THREE.MeshBasicMaterial({ color: 0xffe8b8, side: THREE.DoubleSide })
   );
   warmPanel.position.set(14, 16, 10);
@@ -44,8 +43,8 @@ function buildSoftEnvMap() {
   envScene.add(warmPanel);
 
   const skyPanel = new THREE.Mesh(
-    new THREE.PlaneGeometry(30, 30),
-    new THREE.MeshBasicMaterial({ color: 0x7bc7e0, side: THREE.DoubleSide })
+    new THREE.PlaneGeometry(32, 32),
+    new THREE.MeshBasicMaterial({ color: 0x89cde3, side: THREE.DoubleSide })
   );
   skyPanel.position.set(-14, 18, -10);
   skyPanel.lookAt(0, 0, 0);
@@ -53,7 +52,7 @@ function buildSoftEnvMap() {
 
   const groundPanel = new THREE.Mesh(
     new THREE.PlaneGeometry(36, 36),
-    new THREE.MeshBasicMaterial({ color: 0x3b605c, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0x5c8057, side: THREE.DoubleSide })
   );
   groundPanel.position.set(0, -14, 0);
   groundPanel.rotation.x = -Math.PI / 2;
@@ -65,18 +64,18 @@ function buildSoftEnvMap() {
 }
 
 scene.environment = buildSoftEnvMap();
-scene.environmentIntensity = 0.22;
+scene.environmentIntensity = 0.24;
 
 // ---------- COLORED SHADOW LIGHTING PIPELINE ----------
-const sunLight = new THREE.DirectionalLight(LAYER_THEMES[0].sunColor, LAYER_THEMES[0].sunIntensity);
+const sunLight = new THREE.DirectionalLight(DEPTH_THEMES.surface.sunColor, DEPTH_THEMES.surface.sunIntensity);
 sunLight.castShadow = true;
 const shadowRes = isMobile ? 1024 : 1536;
 sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-sunLight.shadow.camera.left = -22;
-sunLight.shadow.camera.right = 22;
-sunLight.shadow.camera.top = 24;
+sunLight.shadow.camera.left = -28;
+sunLight.shadow.camera.right = 28;
+sunLight.shadow.camera.top = 18;
 sunLight.shadow.camera.bottom = -28;
-sunLight.shadow.camera.near = 6;
+sunLight.shadow.camera.near = 4;
 sunLight.shadow.camera.far = 96;
 sunLight.shadow.normalBias = 0.035;
 sunLight.shadow.bias = -0.0004;
@@ -84,28 +83,24 @@ scene.add(sunLight);
 scene.add(sunLight.target);
 
 const hemiLight = new THREE.HemisphereLight(
-  LAYER_THEMES[0].hemiSky,
-  LAYER_THEMES[0].hemiGround,
-  LAYER_THEMES[0].hemiIntensity
+  DEPTH_THEMES.surface.hemiSky,
+  DEPTH_THEMES.surface.hemiGround,
+  DEPTH_THEMES.surface.hemiIntensity
 );
 scene.add(hemiLight);
 
-const rimLight = new THREE.DirectionalLight(LAYER_THEMES[0].rimColor, LAYER_THEMES[0].rimIntensity);
-rimLight.position.set(-18, 12, -16);
+const rimLight = new THREE.DirectionalLight(0x8fd4e8, 0.48);
+rimLight.position.set(-16, 12, -16);
 scene.add(rimLight);
 
-// ---------- SKY DOME, MATERIALS, 3-STORY DIORAMA & CONTINUOUS SHAFT ----------
+// ---------- SKY DOME, FULL-SCREEN DIGGABLE WORLD, CAMERA & SIMULATION ----------
 const skyDome = createSkyDome();
 scene.add(skyDome.mesh);
 
 const mats = createMaterialLibrary();
-const diorama = createCrossSectionDiorama(mats);
-scene.add(diorama.root);
+const world = createDiggableWorld(mats, buildInitialCells());
+scene.add(world.root);
 
-const shaft = createCentralShaft(mats);
-scene.add(shaft.root);
-
-// ---------- CAMERA RIG ----------
 let uiRef = null;
 const cameraRig = createCameraRig({
   canvas,
@@ -115,15 +110,14 @@ const cameraRig = createCameraRig({
   sunLight,
   hemiLight,
   rimLight,
-  onActiveLayerChange(layerId, presetKey) {
+  onDepthZoneChange(zone) {
     if (uiRef) {
-      uiRef.syncTheme(layerId, presetKey);
+      uiRef.syncDepthTheme(zone);
       uiRef.render();
     }
   },
 });
 
-// ---------- SIMULATION & UI ----------
 const projVec = new THREE.Vector3();
 function projectWorldToScreen(worldPos) {
   projVec.copy(worldPos).project(cameraRig.camera);
@@ -136,23 +130,20 @@ function projectWorldToScreen(worldPos) {
 
 const sim = createSimulation({
   mats,
-  diorama,
-  shaft,
+  world,
   onStateChange() {
     if (uiRef) uiRef.render();
   },
   onFloatingText(worldPos, text, color) {
     if (!uiRef) return;
     const pt = projectWorldToScreen(worldPos);
-    if (pt.visible) {
-      uiRef.spawnFloatingPop(pt.x, pt.y, text, color);
-    }
+    if (pt.visible) uiRef.spawnFloatingPop(pt.x, pt.y, text, color);
   },
 });
 
 uiRef = createUI({ sim, cameraRig });
 
-// ---------- 3D RAYCASTING ACROSS ALL 3 ALWAYS-VISIBLE FLOORS ----------
+// ---------- RAYCASTING (SOLID ROCK DIGGING, CAVE LAMPS, CARVED ROOMS & 0F LANDMARKS) ----------
 const raycaster = new THREE.Raycaster();
 const pointerNDC = new THREE.Vector2();
 
@@ -160,8 +151,19 @@ function getHitInteractive(clientX, clientY) {
   pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
   pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(pointerNDC, cameraRig.camera);
-  const hits = raycaster.intersectObjects(sim.getInteractiveObjects(), true);
+  const hits = raycaster.intersectObjects(world.interactiveObjects, true);
   for (const h of hits) {
+    // Skip hidden meshes (e.g., hidden solid rock block after it has been dug!)
+    let visible = true;
+    let cur = h.object;
+    while (cur) {
+      if (!cur.visible) {
+        visible = false;
+        break;
+      }
+      cur = cur.parent;
+    }
+    if (!visible) continue;
     if (h.object.userData && h.object.userData.interactive) {
       return h.object.userData.interactive;
     }
@@ -179,26 +181,21 @@ canvas.addEventListener('pointerup', (e) => {
     return;
   }
 
-  if (hit.kind === 'cave_light') {
-    sim.interactCaveLight(hit.lightId, true);
-  } else if (hit.kind === 'drift_crate') {
-    sim.salvageDriftCrate(hit.crateId);
-  } else if (hit.kind === 'riverboat') {
-    sim.scoopRiverBoat();
-  } else if (hit.kind === 'critter') {
-    sim.boopCritter(hit.critterId);
-  } else if (hit.kind === 'order_guest') {
-    sim.selectOrder();
-  } else if (hit.kind === 'shaft') {
-    sim.selectShaft();
-  } else if (hit.kind === 'slot') {
-    const existing = sim.state.plots[hit.slotId];
-    if (existing) {
-      sim.harvestSlot(hit.slotId);
-      sim.selectSlot(hit.slotId);
-    } else {
-      sim.selectSlot(hit.slotId);
-    }
+  if (hit.kind === 'cell_solid') {
+    sim.clearSelection();
+    sim.digCell(hit.key, true);
+  } else if (hit.kind === 'room_lamp') {
+    sim.toggleRoomLight(hit.key);
+  } else if (hit.kind === 'cell_dug') {
+    const cell = sim.state.cells[hit.key];
+    if (cell && cell.facility) sim.harvestCellFacility(hit.key);
+    sim.selectTarget({ kind: 'cell_dug', key: hit.key });
+  } else if (hit.kind === 'sun_tree') {
+    sim.tapSunTree();
+  } else if (hit.kind === 'forge') {
+    sim.selectTarget({ kind: 'forge' });
+  } else if (hit.kind === 'order_shop') {
+    sim.selectTarget({ kind: 'order' });
   }
 });
 
@@ -206,7 +203,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (e.pointerType !== 'mouse') return;
   const hit = getHitInteractive(e.clientX, e.clientY);
   canvas.style.cursor = hit ? 'pointer' : 'grab';
-  sim.setHoveredSlot(hit && hit.kind === 'slot' ? hit.slotId : null);
+  sim.setHoveredKey(hit && hit.kind === 'cell_solid' ? hit.key : null);
 });
 
 window.addEventListener('resize', () => {
@@ -214,7 +211,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// ---------- MAIN ANIMATION LOOP ----------
+// ---------- MAIN LOOP ----------
 const clock = new THREE.Clock();
 let elapsed = 0;
 
@@ -226,9 +223,9 @@ function animate() {
   elapsed += dt;
 
   cameraRig.update(camDt);
-  sim.update(elapsed, dt, cameraRig.camera);
+  sim.update(elapsed, dt, cameraRig.controls.target);
+  uiRef.updateDepthDot(cameraRig.normDepth);
 
-  uiRef.updateLiftIndicator(sim.elevatorNormDepth);
   renderer.render(scene, cameraRig.camera);
 }
 animate();
@@ -239,37 +236,25 @@ window.__EARTHCORE__ = {
     cameraRig.focusPreset(key, instant);
     uiRef.render();
   },
-  orbitBy: (dTheta, dY = 0) => {
-    const off = cameraRig.camera.position.clone().sub(cameraRig.controls.target);
-    const sph = new THREE.Spherical().setFromVector3(off);
-    sph.theta += dTheta;
-    cameraRig.controls.target.y = THREE.MathUtils.clamp(cameraRig.controls.target.y + dY, -26.8, 2.2);
-    off.setFromSpherical(sph);
-    cameraRig.camera.position.copy(cameraRig.controls.target).add(off);
-    cameraRig.controls.update();
-  },
-  toggleLight: (id) => sim.interactCaveLight(id, false),
-  quickToggleLights: (layerId) => sim.quickToggleLights(layerId),
+  digCell: (key) => sim.digCell(key, true),
+  toggleRoomLight: (key) => sim.toggleRoomLight(key),
+  buildFacilityInCell: (key, fac) => sim.buildFacilityInCell(key, fac),
+  tapSunTree: () => sim.tapSunTree(),
+  upgradePickaxe: () => sim.upgradePickaxe(),
+  hireWorker: () => sim.hireWorker(),
   deliverOrder: () => sim.deliverOrder(),
-  harvestSlot: (slotId) => sim.harvestSlot(slotId),
-  buildOnSlot: (slotId, type) => sim.buildOnSlot(slotId, type),
-  scoopRiverBoat: () => sim.scoopRiverBoat(),
-  salvageDriftCrate: (id) => sim.salvageDriftCrate(id),
-  selectOrder: () => sim.selectOrder(),
-  selectShaft: () => sim.selectShaft(),
+  selectTarget: (t) => sim.selectTarget(t),
   getStats: () => ({
-    activeLayer: cameraRig.currentLayer,
-    activePreset: cameraRig.activePreset,
-    cameraY: Number(cameraRig.camera.position.y.toFixed(2)),
+    depthZone: cameraRig.depthZone,
+    targetX: Number(cameraRig.controls.target.x.toFixed(2)),
     targetY: Number(cameraRig.controls.target.y.toFixed(2)),
-    litCount: sim.getTotalLitCount(),
-    lights: sim.state.lights,
+    dugCount: sim.getDugCount(),
+    litCount: sim.getLitCount(),
+    pickaxeLevel: sim.state.pickaxeLevel,
+    workers: sim.getTotalWorkerCapacity(),
     isWaterPumping: sim.isWaterPumping(),
-    sunBuffActive: sim.sunBuffActive,
     ordersCompleted: sim.state.ordersCompleted,
-    shaftLevel: sim.state.shaftLevel,
     resources: { ...sim.state.resources },
-    builtCount: Object.keys(sim.state.plots).length,
     drawCalls: renderer.info.render.calls,
     triangles: renderer.info.render.triangles,
   }),

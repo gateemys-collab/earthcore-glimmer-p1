@@ -1,8 +1,8 @@
 import {
-  BUILDINGS,
-  BUILD_OPTIONS_BY_LAYER,
-  CAVE_LIGHTS,
+  PICKAXE_LEVELS,
   RESOURCE_META,
+  ROOM_FACILITIES,
+  STRATA_BY_ROW,
   getActiveQuestText,
 } from './config.js';
 
@@ -13,24 +13,19 @@ const ICONS = {
   mushroom: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13a8 8 0 0 1 16 0Z"/><path d="M10 13v5a2 2 0 0 0 4 0v-5"/><circle cx="9.5" cy="9.5" r="0.8" fill="currentColor"/><circle cx="14.5" cy="8.5" r="0.8" fill="currentColor"/></svg>`,
   sap: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5C8.5 8.5 6.5 11.8 6.5 14.8a5.5 5.5 0 0 0 11 0c0-3-2-6.3-5.5-11.3Z"/><path d="M10 15.5a2 2 0 0 0 2 2"/></svg>`,
   crystal: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.5 18.5 9.5 12 21.5 5.5 9.5"/><path d="M5.5 9.5h13M12 2.5v19"/></svg>`,
-  lamp: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.7.6 1 1.4 1 2.5h6c0-1.1.3-1.9 1-2.5A6 6 0 0 0 12 3Z"/></svg>`,
+  pickaxe: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5c3 1 5 3 6 6"/><path d="M17 7L5 19"/><path d="M10 4l4 1-2 4"/></svg>`,
+  worker: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>`,
+  lamp: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.7.6 1 1.4 1 2.5h6c0-1.1.3-1.9 1-2.5A6 6 0 0 0 12 3Z"/></svg>`,
   order: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>`,
-  water: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 15c2-1.4 4-1.4 6 0s4 1.4 6 0 4-1.4 6 0"/><path d="M2 19c2-1.4 4-1.4 6 0s4 1.4 6 0 4-1.4 6 0"/><path d="M12 4v7m0-7l-3 3m3-3l3 3"/></svg>`,
-  overview: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="5" rx="1.2"/><rect x="4" y="10" width="16" height="4" rx="1.2"/><rect x="4" y="16" width="16" height="5" rx="1.2"/></svg>`,
+  water: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 15c2-1.4 4-1.4 6 0s4 1.4 6 0 4-1.4 6 0"/><path d="M12 4v7m0-7l-3 3m3-3l3 3"/></svg>`,
   surface: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2"/></svg>`,
-  cavern: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V11a8 8 0 0 1 16 0v9"/><path d="M8 20v-7a4 4 0 0 1 8 0v7"/></svg>`,
-  river: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0"/><path d="M2 20c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0"/><polygon points="12 3 15.5 8 12 12.5 8.5 8"/></svg>`,
-  shaft: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v18M18 3v18M6 7h12M6 12h12M6 17h12"/></svg>`,
-  sun_tree: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="5"/><path d="M12 14v7M9 21h6"/></svg>`,
-  curio_shop: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h16l-1.5-5h-13Z"/><path d="M5 10v9h14v-9"/><path d="M9 19v-5h6v5"/></svg>`,
-  camp_cabin: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>`,
-  sun_greenhouse: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V11l8-7 8 7v9Z"/><path d="M12 4v16M4 13h16"/></svg>`,
-  root_tap: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v7c0 3 4 4 4 7a4 4 0 0 1-8 0c0-3 4-4 4-7"/></svg>`,
+  shallow: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V11a8 8 0 0 1 16 0v9"/><path d="M8 20v-7a4 4 0 0 1 8 0v7"/></svg>`,
+  deep: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0"/><polygon points="12 3 15.5 8 12 12.5 8.5 8"/></svg>`,
+  sap_tap: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v7c0 3 4 4 4 7a4 4 0 0 1-8 0c0-3 4-4 4-7"/></svg>`,
   mushroom_bed: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13a7 7 0 0 1 14 0Z"/><path d="M10 13v6h4v-6"/></svg>`,
-  moss_hollow: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19c1-8 5-13 9-13s8 5 9 13Z"/><circle cx="12" cy="14" r="3"/></svg>`,
-  crystal_vein: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 18 10 12 21 6 10"/><path d="M6 10h12"/></svg>`,
+  miner_hollow: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19c1-8 5-13 9-13s8 5 9 13Z"/><circle cx="12" cy="14" r="3"/></svg>`,
+  crystal_rig: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 18 10 12 21 6 10"/><path d="M6 10h12"/></svg>`,
   waterwheel_pump: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/><path d="M12 5v14M5 12h14"/></svg>`,
-  beaver_dock: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h18M5 17V9l7-4 7 4v8"/><circle cx="12" cy="12" r="2"/></svg>`,
   harvest: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 19h14"/></svg>`,
   upgrade: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0l-5 5m5-5l5 5"/></svg>`,
 };
@@ -45,12 +40,15 @@ export function createUI({ sim, cameraRig }) {
     crystal: document.getElementById('res-crystal'),
   };
 
-  const quickLightBtn = document.getElementById('btn-quick-light');
-  const synLightText = document.getElementById('syn-light-text');
-  const orderChipBtn = document.getElementById('btn-order-chip');
-  const synOrderText = document.getElementById('syn-order-text');
-  const synPumpChip = document.getElementById('syn-pump-chip');
-  const synPumpText = document.getElementById('syn-pump-text');
+  const pickBtn = document.getElementById('btn-pickaxe');
+  const pickText = document.getElementById('chip-pickaxe-text');
+  const workerBtn = document.getElementById('btn-workers');
+  const workerText = document.getElementById('chip-worker-text');
+  const orderBtn = document.getElementById('btn-order');
+  const orderText = document.getElementById('chip-order-text');
+  const pumpChip = document.getElementById('chip-pump');
+  const pumpText = document.getElementById('chip-pump-text');
+  const progressBadge = document.getElementById('progress-badge');
 
   const depthButtonsContainer = document.getElementById('depth-buttons');
   const rulerTrack = document.querySelector('.ruler-track');
@@ -65,23 +63,19 @@ export function createUI({ sim, cameraRig }) {
   const resetBtn = document.getElementById('btn-reset');
   const floatLayer = document.getElementById('float-layer');
 
-  // Inject custom linear SVG icons cleanly
   document.querySelectorAll('[data-svg]').forEach((el) => {
-    const key = el.getAttribute('data-svg');
-    if (ICONS[key]) el.innerHTML = ICONS[key];
+    const k = el.getAttribute('data-svg');
+    if (ICONS[k]) el.innerHTML = ICONS[k];
   });
 
   const prevRes = { gold: null, wood: null, mushroom: null, sap: null, crystal: null };
   const depthBtns = new Map();
 
-  // Build 4-button vertical cross-section depth ruler (全览 + 0F + -1F + -2F)
   const navItems = [
-    { key: 'overview', icon: 'overview', label: '三层全览', sub: '剖面总览' },
-    { key: '0', icon: 'surface', label: '0F 地表', sub: '阳光集市' },
-    { key: '-1', icon: 'cavern', label: '-1F 树根洞', sub: '微光生态' },
-    { key: '-2', icon: 'river', label: '-2F 暗河洞', sub: '水晶水力' },
+    { key: 'surface', icon: 'surface', label: '0F 地表', sub: '营地工坊' },
+    { key: 'shallow', icon: 'shallow', label: '浅层地洞', sub: '-1F ~ -2F' },
+    { key: 'deep', icon: 'deep', label: '深层暗河', sub: '-3F ~ -5F' },
   ];
-
   depthButtonsContainer.innerHTML = '';
   for (const item of navItems) {
     const btn = document.createElement('button');
@@ -96,30 +90,24 @@ export function createUI({ sim, cameraRig }) {
     `;
     btn.addEventListener('click', () => {
       sim.clearSelection();
-      const targetKey = item.key === 'overview' ? 'overview' : Number(item.key);
-      cameraRig.focusPreset(targetKey);
+      cameraRig.focusPreset(item.key);
       render();
     });
     depthButtonsContainer.appendChild(btn);
     depthBtns.set(item.key, btn);
   }
-  if (rulerTrack) {
-    rulerTrack.style.height = '186px';
-  }
+  if (rulerTrack) rulerTrack.style.height = '136px';
 
-  quickLightBtn.addEventListener('click', () => {
-    sim.quickToggleLights(cameraRig.currentLayer);
-  });
-
-  orderChipBtn.addEventListener('click', () => {
+  pickBtn.addEventListener('click', () => sim.selectTarget({ kind: 'forge' }));
+  workerBtn.addEventListener('click', () => sim.selectTarget({ kind: 'workers' }));
+  orderBtn.addEventListener('click', () => {
     const ord = sim.getActiveOrder();
     if (ord && sim.canAfford(ord.req)) {
       sim.deliverOrder();
     } else {
-      sim.selectOrder();
+      sim.selectTarget({ kind: 'order' });
     }
   });
-
   drawerClose.addEventListener('click', () => sim.clearSelection());
 
   let resetArmed = false;
@@ -128,12 +116,10 @@ export function createUI({ sim, cameraRig }) {
     if (!resetArmed) {
       resetArmed = true;
       resetBtn.classList.add('armed');
-      resetBtn.setAttribute('title', '再次点击确认重置');
       clearTimeout(resetTimeout);
       resetTimeout = setTimeout(() => {
         resetArmed = false;
         resetBtn.classList.remove('armed');
-        resetBtn.setAttribute('title', '重置进度');
       }, 2800);
     } else {
       sim.resetProgress();
@@ -142,30 +128,24 @@ export function createUI({ sim, cameraRig }) {
 
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') sim.clearSelection();
-    if (e.key === '0') cameraRig.focusPreset('overview');
-    if (e.key === '1') cameraRig.focusPreset(0);
-    if (e.key === '2') cameraRig.focusPreset(-1);
-    if (e.key === '3') cameraRig.focusPreset(-2);
-    if (e.key === 'l' || e.key === 'L') sim.quickToggleLights(cameraRig.currentLayer);
+    if (e.key === '1') cameraRig.focusPreset('surface');
+    if (e.key === '2') cameraRig.focusPreset('shallow');
+    if (e.key === '3') cameraRig.focusPreset('deep');
   });
 
-  function syncTheme(layerId, presetKey) {
-    hudRoot.dataset.layer = String(layerId);
-    const activeKey = presetKey || String(layerId);
+  function syncDepthTheme(zone) {
+    hudRoot.dataset.layer = zone === 'surface' ? '0' : zone === 'shallow' ? '-1' : '-2';
     for (const [key, btn] of depthBtns.entries()) {
-      btn.classList.toggle('active', key === activeKey);
+      btn.classList.toggle('active', key === zone);
     }
   }
 
   function renderCostChips(cost) {
     const entries = Object.entries(cost || {});
-    if (entries.length === 0) {
-      return `<span class="cost-chip ok"><span>免费</span></span>`;
-    }
+    if (entries.length === 0) return `<span class="cost-chip ok"><span>免费</span></span>`;
     return entries
       .map(([k, amt]) => {
-        const have = sim.state.resources[k] || 0;
-        const ok = have >= amt;
+        const ok = (sim.state.resources[k] || 0) >= amt;
         const meta = RESOURCE_META[k];
         return `<span class="cost-chip ${ok ? 'ok' : 'lack'}" data-res="${k}">
           <span class="svg-xs">${ICONS[k] || ''}</span>
@@ -187,190 +167,180 @@ export function createUI({ sim, cameraRig }) {
     questBar.classList.add('hidden');
     drawer.classList.add('open');
 
-    // 1. Cave Light Switch / Kindle Card
-    if (sel.kind === 'cave_light') {
-      const cfg = CAVE_LIGHTS.find((c) => c.id === sel.lightId);
-      if (!cfg) return;
-      const st = sim.state.lights[cfg.id] || { unlocked: false, on: false };
-      const affordable = st.unlocked || sim.canAfford(cfg.unlockCost);
+    // 1. Pickaxe Forge Upgrade Card
+    if (sel.kind === 'forge') {
+      const pick = sim.getPickaxeConfig();
+      const canUp = pick.nextCost ? sim.canAfford(pick.nextCost) : false;
+      const next = PICKAXE_LEVELS[pick.level + 1];
 
-      drawerTitle.textContent = `${cfg.name} · ${st.on ? '已点亮' : st.unlocked ? '已关闭' : '未点亮'}`;
-      drawerSub.textContent = `${cfg.layer}F 洞窟微光照明 · 点亮后可随时自由开关`;
+      drawerTitle.textContent = `营地矿镐工坊 · ${pick.name} (Lv.${pick.level})`;
+      drawerSub.textContent = `当前每次点击挖掘力：${pick.power} · 升级可快速劈开深层古岩与暗河晶脉`;
 
-      const btnLabel = st.unlocked ? (st.on ? '关闭此灯' : '重新开灯') : '点亮洞窟';
-      const costHtml = st.unlocked ? '' : `<span class="inline-costs">${renderCostChips(cfg.unlockCost)}</span>`;
+      const actHtml = pick.nextCost
+        ? `<button class="act-btn ${canUp ? 'primary' : 'disabled'}" id="act-upgrade-pick">
+            <span class="svg-sm">${ICONS.pickaxe}</span>
+            <span>锻造 ${next.name}</span>
+            <span class="inline-costs">${renderCostChips(pick.nextCost)}</span>
+          </button>`
+        : `<span class="act-btn disabled">已锻造最高阶水晶镐</span>`;
 
       drawerBody.innerHTML = `<div class="inspect-row">
         <div class="inspect-info">
-          <span class="build-icon lg">${ICONS.lamp}</span>
-          <p class="build-desc">${cfg.desc}</p>
+          <span class="build-icon lg">${ICONS.pickaxe}</span>
+          <p class="build-desc">${next ? next.desc : pick.desc}</p>
         </div>
-        <div class="inspect-actions">
-          <button class="act-btn ${affordable ? 'primary' : 'disabled'}" id="act-toggle-light">
-            <span class="svg-sm">${ICONS.lamp}</span>
-            <span>${btnLabel}</span>
-            ${costHtml}
-          </button>
-        </div>
+        <div class="inspect-actions">${actHtml}</div>
       </div>`;
 
-      const lBtn = document.getElementById('act-toggle-light');
-      if (lBtn) lBtn.addEventListener('click', () => sim.interactCaveLight(cfg.id, false));
+      const b = document.getElementById('act-upgrade-pick');
+      if (b) b.addEventListener('click', () => sim.upgradePickaxe());
       return;
     }
 
-    // 2. Surface Traveler Cross-Layer Order Card
+    // 2. Worker Recruitment Card
+    if (sel.kind === 'workers') {
+      const cost = sim.getNextWorkerCost();
+      const canHire = cost ? sim.canAfford(cost) : false;
+      const curCount = sim.getTotalWorkerCapacity();
+
+      drawerTitle.textContent = `地心掘进小队 · 当前 ${curCount} 名小居民`;
+      drawerSub.textContent = '小居民会自动顺着你亲手挖出的木梯上下巡逻，并协助挥镐挖洞！';
+
+      const actHtml = cost
+        ? `<button class="act-btn ${canHire ? 'primary' : 'disabled'}" id="act-hire-worker">
+            <span class="svg-sm">${ICONS.worker}</span>
+            <span>招募 1 名小居民</span>
+            <span class="inline-costs">${renderCostChips(cost)}</span>
+          </button>`
+        : `<span class="act-btn disabled">营地直招已满（可在地下建矿工树洞屋继续扩编）</span>`;
+
+      drawerBody.innerHTML = `<div class="inspect-row">
+        <div class="inspect-info">
+          <span class="build-icon lg">${ICONS.worker}</span>
+          <p class="build-desc">点击你想挖的 3D 土块时，最近的小居民也会立刻爬梯子跑过来挥镐帮手！</p>
+        </div>
+        <div class="inspect-actions">${actHtml}</div>
+      </div>`;
+
+      const b = document.getElementById('act-hire-worker');
+      if (b) b.addEventListener('click', () => sim.hireWorker());
+      return;
+    }
+
+    // 3. Surface Traveler Order Card
     if (sel.kind === 'order') {
       const ord = sim.getActiveOrder();
-      const canDeliver = sim.canAfford(ord.req);
+      const canDel = sim.canAfford(ord.req);
       drawerTitle.textContent = `地表旅人订单 · ${ord.guest}`;
-      drawerSub.textContent = `已完成 ${sim.state.ordersCompleted || 0} 单 · 整合三层特产换取高额金币`;
+      drawerSub.textContent = `已完成 ${sim.state.ordersCompleted || 0} 单 · 卖出地心特产赚金币升级矿镐与扩建洞窟`;
 
       drawerBody.innerHTML = `<div class="inspect-row">
         <div class="inspect-info">
           <span class="build-icon lg">${ICONS.order}</span>
-          <p class="build-desc"><strong>${ord.title}</strong>：需要 ${Object.entries(ord.req)
-            .map(([k, v]) => `${v} ${RESOURCE_META[k]?.name || k}`)
-            .join(' + ')}，交付立得 <strong>+${ord.rewardGold} 金币</strong>${
-            ord.rewardSap ? ` 与 <strong>+${ord.rewardSap} 树汁</strong>` : ''
-          }！</p>
+          <p class="build-desc"><strong>${ord.title}</strong>：交付所需物资，立刻获得 <strong>+${ord.rewardGold} 金币</strong>！</p>
         </div>
         <div class="inspect-actions">
-          <button class="act-btn ${canDeliver ? 'primary' : 'disabled'}" id="act-deliver-order">
+          <button class="act-btn ${canDel ? 'primary' : 'disabled'}" id="act-deliver-order">
             <span class="svg-sm">${ICONS.gold}</span>
-            <span>${canDeliver ? '立即交付' : '物资不足'}</span>
+            <span>${canDel ? '立即交付' : '物资不足'}</span>
             <span class="inline-costs">${renderCostChips(ord.req)}</span>
           </button>
         </div>
       </div>`;
 
-      const dBtn = document.getElementById('act-deliver-order');
-      if (dBtn) {
-        dBtn.addEventListener('click', () => {
+      const b = document.getElementById('act-deliver-order');
+      if (b) {
+        b.addEventListener('click', () => {
           if (sim.deliverOrder()) sim.clearSelection();
         });
       }
       return;
     }
 
-    // 3. Central Shaft Upgrade Card
-    if (sel.kind === 'shaft') {
-      const cfg = sim.getShaftConfig();
-      const canUp = cfg.nextCost ? sim.canAfford(cfg.nextCost) : false;
-      const pumpNote = sim.isWaterPumping() ? ' · 水力提速 ×1.5 生效中' : '';
-      drawerTitle.textContent = `中央竖井 · Lv.${cfg.level} ${cfg.name}`;
-      drawerSub.textContent = `升降梯速度 ×${cfg.speedMult.toFixed(2)} · 运货结算 ×${cfg.valueMult.toFixed(1)}${pumpNote}`;
+    // 4. Dug Cave Chamber Card (Light Switch + Biome-Specific Facilities!)
+    if (sel.kind === 'cell_dug') {
+      const cell = sim.state.cells[sel.key];
+      if (!cell || cell.state !== 'dug') {
+        sim.clearSelection();
+        return;
+      }
+      const strata = STRATA_BY_ROW[cell.row];
+      const isFreeLamp = !cell.lit && sim.getLitCount() === 0;
+      const lampCost = cell.lit ? null : isFreeLamp ? {} : { sap: 1 };
+      const canLight = cell.lit || sim.canAfford(lampCost);
 
-      const actionHtml = cfg.nextCost
-        ? `<button class="act-btn ${canUp ? 'primary' : 'disabled'}" id="act-shaft-upgrade">
-            <span class="svg-sm">${ICONS.upgrade}</span>
-            <span>升级至 Lv.${cfg.level + 1}</span>
-            <span class="inline-costs">${renderCostChips(cfg.nextCost)}</span>
-          </button>`
-        : `<span class="act-btn disabled">已达最高阶</span>`;
+      drawerTitle.textContent = `-${cell.row}F ${strata.name} · ${cell.lit ? '已开灯' : '幽暗未点灯'}`;
+      drawerSub.textContent = cell.lit
+        ? '暖光照明中（室内设施产速 ×1.45）· 可随时开关此洞挂灯'
+        : '点亮洞窟挂灯驱散黑暗并提升产速 +45%，首盏完全免费！';
 
-      drawerBody.innerHTML = `<div class="inspect-row">
-        <div class="inspect-info">
-          <span class="build-icon lg">${ICONS.shaft}</span>
-          <p class="build-desc">${cfg.nextPreview}</p>
-        </div>
-        <div class="inspect-actions">${actionHtml}</div>
-      </div>`;
+      const lampBtnHtml = `<button class="act-btn ${canLight ? 'secondary' : 'disabled'}" id="act-room-lamp">
+        <span class="svg-sm">${ICONS.lamp}</span>
+        <span>${cell.lit ? '关灯' : '开灯照亮'}</span>
+        ${lampCost ? `<span class="inline-costs">${renderCostChips(lampCost)}</span>` : ''}
+      </button>`;
 
-      const sBtn = document.getElementById('act-shaft-upgrade');
-      if (sBtn) sBtn.addEventListener('click', () => sim.upgradeShaft());
-      return;
-    }
+      if (!cell.facility) {
+        const options = Object.values(ROOM_FACILITIES).filter((f) => f.allowedRows.includes(cell.row));
+        drawerBody.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;">
+            <span style="font-size:12px;opacity:0.85;">在这间你亲手挖出的洞窟中布置设施：</span>
+            ${lampBtnHtml}
+          </div>
+          <div class="build-grid">${options
+            .map((def) => {
+              const ok = sim.canAfford(def.cost);
+              return `<button class="build-card ${ok ? '' : 'disabled'}" data-fac="${def.id}">
+                <div class="build-head">
+                  <span class="build-icon">${ICONS[def.id] || ''}</span>
+                  <div class="build-titles">
+                    <strong>${def.name}</strong>
+                    <span class="build-tag">${def.tag}</span>
+                  </div>
+                </div>
+                <p class="build-desc">${def.desc}</p>
+                <div class="build-foot">
+                  <div class="cost-row">${renderCostChips(def.cost)}</div>
+                  <span class="build-cta">${ok ? '建造' : '不足'}</span>
+                </div>
+              </button>`;
+            })
+            .join('')}</div>`;
 
-    // 4. Plot Build / Inspect Card
-    const rec = sim.plotRecords.get(sel.slotId);
-    if (!rec) {
-      drawer.classList.remove('open');
-      questBar.classList.remove('hidden');
-      return;
-    }
-
-    const built = sim.state.plots[sel.slotId];
-    if (!built) {
-      const layer = rec.def.layer;
-      const titles = {
-        0: ['0F 林间空地 · 兴建设施', '打造地表阳光与旅人营地'],
-        '-1': ['-1F 苔藓生态位 · 培育建设', '可受 -2F 水力灌溉与洞窟暖灯加成'],
-        '-2': ['-2F 暗河水岸 · 水力与船屋', '建设跨层水力枢纽或河狸船屋'],
-      };
-      const [t, s] = titles[layer] || ['空地建设', '选择设施'];
-      drawerTitle.textContent = t;
-      drawerSub.textContent = s;
-
-      const options = BUILD_OPTIONS_BY_LAYER[layer] || [];
-      drawerBody.innerHTML = `<div class="build-grid">${options
-        .map((typeId) => {
-          const def = BUILDINGS[typeId];
-          const affordable = sim.canAfford(def.cost);
-          return `<button class="build-card ${affordable ? '' : 'disabled'}" data-build="${typeId}">
-            <div class="build-head">
-              <span class="build-icon">${ICONS[typeId] || ''}</span>
-              <div class="build-titles">
-                <strong>${def.name}</strong>
-                <span class="build-tag">${def.tag}</span>
-              </div>
-            </div>
-            <p class="build-desc">${def.desc}</p>
-            <div class="build-foot">
-              <div class="cost-row">${renderCostChips(def.cost)}</div>
-              <span class="build-cta">${affordable ? '建造' : '不足'}</span>
-            </div>
-          </button>`;
-        })
-        .join('')}</div>`;
-
-      drawerBody.querySelectorAll('[data-build]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const typeId = btn.getAttribute('data-build');
-          if (sim.buildOnSlot(sel.slotId, typeId)) {
-            sim.clearSelection();
-          }
+        drawerBody.querySelectorAll('[data-fac]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const facId = btn.getAttribute('data-fac');
+            if (sim.buildFacilityInCell(sel.key, facId)) {
+              sim.clearSelection();
+            }
+          });
         });
-      });
-    } else {
-      const def = BUILDINGS[built.type];
-      const level = built.level || 1;
-      const upgradeCost = sim.getUpgradeCost(built.type, level);
-      const canUp = sim.canAfford(upgradeCost);
+      } else {
+        const def = ROOM_FACILITIES[cell.facility];
+        const harvestHtml = def.produces
+          ? `<button class="act-btn primary" id="act-room-harvest">
+              <span class="svg-sm">${ICONS.harvest}</span>
+              <span>手动采集 +${(def.clickYield || 1) * (cell.level || 1)}</span>
+            </button>`
+          : '';
 
-      drawerTitle.textContent = `${def.name} · Lv.${level}`;
-      drawerSub.textContent = def.bonusDesc || `${def.tag} · 持续运作中`;
+        drawerBody.innerHTML = `<div class="inspect-row">
+          <div class="inspect-info">
+            <span class="build-icon lg">${ICONS[def.id] || ''}</span>
+            <p class="build-desc"><strong>${def.name}</strong>：${def.desc}</p>
+          </div>
+          <div class="inspect-actions">
+            ${harvestHtml}
+            ${lampBtnHtml}
+          </div>
+        </div>`;
 
-      const harvestBtnHtml = def.produces
-        ? `<button class="act-btn primary" id="act-harvest">
-            <span class="svg-sm">${ICONS.harvest}</span>
-            <span>${built.type === 'sun_tree' ? '采木并滋养 -1F' : `手动采集 +${(def.clickYield || 1) * level}`}</span>
-          </button>`
-        : '';
+        const hBtn = document.getElementById('act-room-harvest');
+        if (hBtn) hBtn.addEventListener('click', () => sim.harvestCellFacility(sel.key));
+      }
 
-      const upgradeBtnHtml = upgradeCost
-        ? `<button class="act-btn ${canUp ? 'secondary' : 'disabled'}" id="act-upgrade">
-            <span class="svg-sm">${ICONS.upgrade}</span>
-            <span>升级至 Lv.${level + 1}</span>
-            <span class="inline-costs">${renderCostChips(upgradeCost)}</span>
-          </button>`
-        : '';
-
-      drawerBody.innerHTML = `<div class="inspect-row">
-        <div class="inspect-info">
-          <span class="build-icon lg">${ICONS[built.type] || ''}</span>
-          <p class="build-desc">${def.desc}</p>
-        </div>
-        <div class="inspect-actions">
-          ${harvestBtnHtml}
-          ${upgradeBtnHtml}
-        </div>
-      </div>`;
-
-      const hBtn = document.getElementById('act-harvest');
-      if (hBtn) hBtn.addEventListener('click', () => sim.harvestSlot(sel.slotId));
-      const uBtn = document.getElementById('act-upgrade');
-      if (uBtn) uBtn.addEventListener('click', () => sim.upgradeSlot(sel.slotId));
+      const lBtn = document.getElementById('act-room-lamp');
+      if (lBtn) lBtn.addEventListener('click', () => sim.toggleRoomLight(sel.key));
     }
   }
 
@@ -390,29 +360,34 @@ export function createUI({ sim, cameraRig }) {
       }
     }
 
-    // Update live Cross-Layer Synergy & Light Toggle Pills
-    const litTotal = sim.getTotalLitCount();
-    synLightText.textContent = litTotal === 0 ? '点亮洞窟 0/4' : `洞窟灯光 ${litTotal}/4`;
-    quickLightBtn.classList.toggle('lit', litTotal > 0);
+    const pick = sim.getPickaxeConfig();
+    const pickReady = Boolean(pick.nextCost && sim.canAfford(pick.nextCost));
+    pickText.textContent = pickReady ? `升级矿镐 Lv.${pick.level + 1}` : `${pick.name} Lv.${pick.level}`;
+    pickBtn.classList.toggle('ready', pickReady);
+
+    const wCost = sim.getNextWorkerCost();
+    const wReady = Boolean(wCost && sim.canAfford(wCost));
+    workerText.textContent = `小居民 ${sim.getTotalWorkerCapacity()}人${wReady ? ' +可招' : ''}`;
+    workerBtn.classList.toggle('lit', wReady);
 
     const ord = sim.getActiveOrder();
-    const orderReady = ord && sim.canAfford(ord.req);
-    synOrderText.textContent = orderReady ? `交付订单 +${ord.rewardGold}金` : `旅人订单 · ${ord.guest}`;
-    orderChipBtn.classList.toggle('ready', Boolean(orderReady));
+    const ordReady = Boolean(ord && sim.canAfford(ord.req));
+    orderText.textContent = ordReady ? `交付订单 +${ord.rewardGold}金` : `旅人订单 · ${ord.guest}`;
+    orderBtn.classList.toggle('ready', ordReady);
 
     const pumping = sim.isWaterPumping();
-    synPumpText.textContent = pumping ? '水力灌溉 ×2' : '水力待建';
-    synPumpChip.classList.toggle('active-water', pumping);
+    pumpText.textContent = pumping ? '水力灌溉 ×2' : '水力待建';
+    pumpChip.classList.toggle('active-water', pumping);
 
-    questText.textContent = getActiveQuestText(sim.state, cameraRig.currentLayer);
-    syncTheme(cameraRig.currentLayer, cameraRig.activePreset);
+    progressBadge.textContent = `已掘 ${sim.getDugCount()}/45 · 亮灯 ${sim.getLitCount()}`;
+    questText.textContent = getActiveQuestText(sim.state);
+    syncDepthTheme(cameraRig.depthZone);
     renderDrawer();
   }
 
-  function updateLiftIndicator(normDepth) {
+  function updateDepthDot(normDepth) {
     if (!liftDot) return;
-    // Map elevator depth [0..1] along the 0F -> -1F -> -2F portion of the 4-button depth track (32% to 88%)
-    const pct = 34 + normDepth * 54;
+    const pct = 14 + normDepth * 72;
     liftDot.style.top = `${pct.toFixed(1)}%`;
   }
 
@@ -424,15 +399,15 @@ export function createUI({ sim, cameraRig }) {
     el.style.top = `${screenY}px`;
     el.style.color = color;
     floatLayer.appendChild(el);
-    setTimeout(() => el.remove(), 1250);
+    setTimeout(() => el.remove(), 1300);
   }
 
   render();
 
   return {
     render,
-    syncTheme,
-    updateLiftIndicator,
+    syncDepthTheme,
+    updateDepthDot,
     spawnFloatingPop,
   };
 }

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
-  <meta name="theme-color" content="#9cccd9" />
-  <title>地心微光 · 立体横截面地心沙盒</title>
+  <meta name="theme-color" content="#bfe4ee" />
+  <title>地心微光 · 地心挖掘与微光洞窟沙盒</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpolygon points='12 2 18 9 12 22 6 9' fill='%238be8ff' stroke='%231d3a46' stroke-width='1.5'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="src/style.css" />
   <script type="importmap">
@@ -16,67 +16,70 @@
   </script>
 </head>
 <body>
-  <canvas id="scene-canvas" aria-label="地心微光 3D 立体剖面场景"></canvas>
+  <canvas id="scene-canvas" aria-label="地心微光 3D 全屏挖掘场景"></canvas>
 
   <div id="hud" data-layer="0">
-    <!-- Top-Left: Compact resource bar + slim cross-layer synergy pills -->
+    <!-- Top-Left: Resource Bar + Compact Game Action Chips (Pickaxe, Workers, Orders, Water Pump) -->
     <div class="top-left-stack">
       <div class="resource-bar glass" aria-label="资源概览">
         <div class="res-item" title="金币">
           <span class="res-icon" data-svg="gold"></span>
           <span class="res-label">金币</span>
-          <span class="res-val" id="res-gold">38</span>
+          <span class="res-val" id="res-gold">26</span>
         </div>
         <span class="res-sep"></span>
         <div class="res-item" title="木材">
           <span class="res-icon" data-svg="wood"></span>
           <span class="res-label">木材</span>
-          <span class="res-val" id="res-wood">34</span>
+          <span class="res-val" id="res-wood">18</span>
         </div>
         <span class="res-sep"></span>
         <div class="res-item" title="荧光菌">
           <span class="res-icon" data-svg="mushroom"></span>
           <span class="res-label">荧光菌</span>
-          <span class="res-val" id="res-mushroom">8</span>
+          <span class="res-val" id="res-mushroom">3</span>
         </div>
         <span class="res-sep"></span>
-        <div class="res-item" title="琥珀树汁（点灯燃料）">
+        <div class="res-item" title="琥珀树汁（洞窟点灯燃料）">
           <span class="res-icon" data-svg="sap"></span>
           <span class="res-label">树汁</span>
-          <span class="res-val" id="res-sap">4</span>
+          <span class="res-val" id="res-sap">2</span>
         </div>
         <span class="res-sep"></span>
         <div class="res-item" id="res-crystal-item" title="声波水晶">
           <span class="res-icon" data-svg="crystal"></span>
           <span class="res-label">水晶</span>
-          <span class="res-val" id="res-crystal">2</span>
+          <span class="res-val" id="res-crystal">0</span>
         </div>
       </div>
 
-      <!-- Compact Live Cross-Layer Synergy & Light Toggle Row -->
-      <div class="synergy-row" aria-label="跨层联动与开关灯">
-        <button class="syn-chip glass" id="btn-quick-light" title="快捷开关当前洞窟灯光">
-          <span class="syn-svg" data-svg="lamp"></span>
-          <span id="syn-light-text">洞窟灯光 0/4</span>
+      <div class="synergy-row" aria-label="工具与营地快捷栏">
+        <button class="syn-chip glass" id="btn-pickaxe" title="升级矿镐，加快挖掘并劈开深层硬岩">
+          <span class="syn-svg" data-svg="pickaxe"></span>
+          <span id="chip-pickaxe-text">木镐 Lv.1</span>
         </button>
-        <button class="syn-chip glass" id="btn-order-chip" title="查看并交付 0F 地表旅人订单">
+        <button class="syn-chip glass" id="btn-workers" title="招募更多小居民爬梯协助挖矿">
+          <span class="syn-svg" data-svg="worker"></span>
+          <span id="chip-worker-text">小居民 1人</span>
+        </button>
+        <button class="syn-chip glass" id="btn-order" title="交付地表旅人跨层订单换取金币">
           <span class="syn-svg" data-svg="order"></span>
-          <span id="syn-order-text">旅人订单</span>
+          <span id="chip-order-text">旅人订单</span>
         </button>
-        <span class="syn-chip glass static" id="syn-pump-chip" title="-2F 水力水车泵水反哺 -1F">
+        <span class="syn-chip glass static" id="chip-pump" title="深层暗河建成水力水泵后全浅层产速 ×2">
           <span class="syn-svg" data-svg="water"></span>
-          <span id="syn-pump-text">水力待建</span>
+          <span id="chip-pump-text">水力待建</span>
         </span>
       </div>
     </div>
 
-    <!-- Top-Right: Minimal title badge & reset -->
+    <!-- Top-Right: Excavation Progress + Reset -->
     <div class="top-right-tools">
       <div class="brand-pill glass">
         <strong>地心微光</strong>
-        <span>3D 剖面</span>
+        <span id="progress-badge">已掘 1/45 · 亮灯 0</span>
       </div>
-      <button class="icon-btn glass" id="btn-reset" title="重置进度" aria-label="重置进度">
+      <button class="icon-btn glass" id="btn-reset" title="重置存档" aria-label="重置存档">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
           <path d="M3 3v5h5" />
@@ -84,26 +87,26 @@
       </button>
     </div>
 
-    <!-- Right-Edge Vertical Cross-Section Depth Ruler -->
-    <nav class="depth-ruler glass" aria-label="剖面视点导航">
+    <!-- Right-Edge Compact Depth Quick-Scroll Ruler -->
+    <nav class="depth-ruler glass" aria-label="地层深度导航">
       <div class="ruler-track" aria-hidden="true">
         <div class="ruler-line"></div>
-        <div class="lift-dot" id="lift-dot" title="升降梯实时位置"></div>
+        <div class="lift-dot" id="lift-dot" title="当前视野深度"></div>
       </div>
       <div class="depth-buttons" id="depth-buttons"></div>
     </nav>
 
-    <!-- Bottom: Single-line guide hint (auto-hides when drawer opens) -->
+    <!-- Bottom: Single-line Guide Hint -->
     <div class="quest-bar glass" id="quest-bar">
       <span class="quest-dot"></span>
-      <span id="quest-text">上下拖拽屏幕浏览三层剖面（左右拖拽 360° 旋转）</span>
+      <span id="quest-text">点击井口下方洞里的【琥珀挂灯】免费开灯，再点击相邻 3D 土块亲手挖洞扩张！</span>
     </div>
 
-    <!-- Contextual Action Drawer -->
+    <!-- Contextual Frosted-Glass Action Drawer -->
     <section class="action-drawer glass" id="action-drawer" aria-live="polite">
       <div class="drawer-header">
         <div>
-          <h2 id="drawer-title">设施详情</h2>
+          <h2 id="drawer-title">洞窟详情</h2>
           <p id="drawer-sub">选择操作</p>
         </div>
         <button class="drawer-close" id="drawer-close" aria-label="关闭面板">
