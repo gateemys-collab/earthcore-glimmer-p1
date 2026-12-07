@@ -106,37 +106,56 @@ export function createCentralShaft(mats) {
   cavernBase.position.y = LAYER_Y['-1'];
 
   // ---------- 0F SURFACE HEADFRAME ----------
-  // Octagonal stone curb around shaft pit
-  const curb = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 2.75, 0.42, 8), mats.cobbleWarm);
-  curb.position.y = 0.21;
-  curb.rotation.y = Math.PI / 8;
-  surfaceHead.add(curb);
+  // Hollow stone masonry curb framing an open central vertical shaft mouth
+  const curbOuter = [
+    [0, -1.96, 4.1, 0.42, 0.56],
+    [0, 1.96, 4.1, 0.42, 0.56],
+    [-1.96, 0, 0.56, 0.42, 3.4],
+    [1.96, 0, 0.56, 0.42, 3.4],
+  ];
+  for (const [cx, cz, w, h, d] of curbOuter) {
+    const stone = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats.cobbleWarm);
+    stone.position.set(cx, h * 0.5, cz);
+    surfaceHead.add(stone);
+  }
 
-  // Dark shaft opening pit
-  const pitInterior = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.95, 1.95, 3.6, 8, 1, true),
-    new THREE.MeshStandardMaterial({ color: 0x1b2724, roughness: 0.95, side: THREE.BackSide })
-  );
-  pitInterior.position.y = -1.6;
-  pitInterior.rotation.y = Math.PI / 8;
-  surfaceHead.add(pitInterior);
+  // Deep recessed shaft opening (dark teal-slate pit directly visible when elevator descends!)
+  const pitWallMat = new THREE.MeshStandardMaterial({
+    color: 0x162925,
+    roughness: 0.95,
+  });
+  const pitDepthMat = new THREE.MeshBasicMaterial({ color: 0x0d1d1a });
+  const pitMouth = new THREE.Mesh(new THREE.PlaneGeometry(3.36, 3.36), pitDepthMat);
+  pitMouth.rotation.x = -Math.PI / 2;
+  pitMouth.position.y = 0.09;
+  surfaceHead.add(pitMouth);
 
-  const pitFloorMask = new THREE.Mesh(
-    new THREE.CircleGeometry(1.94, 8),
-    new THREE.MeshBasicMaterial({ color: 0x101c19 })
-  );
-  pitFloorMask.rotation.x = -Math.PI / 2;
-  pitFloorMask.position.y = -3.35;
-  surfaceHead.add(pitFloorMask);
+  // Subtle inner recessed timber shaft cribbing steps around pit edge for depth illusion
+  for (const [yStep, inset, op] of [[0.34, 1.66, 0x2a3b36], [0.22, 1.56, 0x1d2e29], [0.14, 1.46, 0x13221f]]) {
+    const ringMat = new THREE.MeshStandardMaterial({ color: op, roughness: 0.94 });
+    const hBar = new THREE.BoxGeometry(inset * 2 + 0.14, 0.1, 0.14);
+    const vBar = new THREE.BoxGeometry(0.14, 0.1, inset * 2 + 0.14);
+    for (const zSign of [-1, 1]) {
+      const m = new THREE.Mesh(hBar, ringMat);
+      m.position.set(0, yStep, zSign * inset);
+      surfaceHead.add(m);
+    }
+    for (const xSign of [-1, 1]) {
+      const m = new THREE.Mesh(vBar, ringMat);
+      m.position.set(xSign * inset, yStep, 0);
+      surfaceHead.add(m);
+    }
+  }
+  void pitWallMat;
 
   // Timber rim beams
-  const rimBeamGeo = new THREE.BoxGeometry(3.8, 0.26, 0.28);
+  const rimBeamGeo = new THREE.BoxGeometry(3.85, 0.24, 0.26);
   for (const zOff of [-1.82, 1.82]) {
     const b = new THREE.Mesh(rimBeamGeo, mats.woodDark);
     b.position.set(0, 0.45, zOff);
     surfaceHead.add(b);
   }
-  const sideBeamGeo = new THREE.BoxGeometry(0.28, 0.26, 3.8);
+  const sideBeamGeo = new THREE.BoxGeometry(0.26, 0.24, 3.85);
   for (const xOff of [-1.82, 1.82]) {
     const b = new THREE.Mesh(sideBeamGeo, mats.woodDark);
     b.position.set(xOff, 0.45, 0);
