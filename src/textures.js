@@ -298,9 +298,9 @@ export function createLeafTexture() {
 }
 
 /**
- * Soft luminous circular plot ring with delicate architectural tick marks.
+ * Gentle organic warm-dust ground aura for buildable plots (zero sci-fi lines or crosshairs).
  */
-export function createPlotRingTexture(colorStr = '255, 243, 210') {
+export function createPlotRingTexture(colorStr = '255, 244, 214') {
   const size = 256;
   const c = makeCanvas(size, size);
   const ctx = c.getContext('2d');
@@ -309,39 +309,62 @@ export function createPlotRingTexture(colorStr = '255, 243, 210') {
 
   ctx.clearRect(0, 0, size, size);
 
-  // Soft outer halo
-  const grad = ctx.createRadialGradient(cx, cy, 70, cx, cy, 122);
+  // Soft sunlit / glowing mist halo around the stone ring
+  const grad = ctx.createRadialGradient(cx, cy, 34, cx, cy, 122);
   grad.addColorStop(0, `rgba(${colorStr}, 0.0)`);
-  grad.addColorStop(0.55, `rgba(${colorStr}, 0.28)`);
-  grad.addColorStop(0.76, `rgba(${colorStr}, 0.65)`);
-  grad.addColorStop(0.92, `rgba(${colorStr}, 0.16)`);
+  grad.addColorStop(0.45, `rgba(${colorStr}, 0.14)`);
+  grad.addColorStop(0.74, `rgba(${colorStr}, 0.42)`);
+  grad.addColorStop(0.88, `rgba(${colorStr}, 0.16)`);
   grad.addColorStop(1, `rgba(${colorStr}, 0.0)`);
   ctx.fillStyle = grad;
   ctx.beginPath();
   ctx.arc(cx, cy, 122, 0, Math.PI * 2);
   ctx.fill();
 
-  // Crisp subtle inner ring
-  ctx.strokeStyle = `rgba(${colorStr}, 0.85)`;
-  ctx.lineWidth = 3;
-  ctx.setLineDash([14, 10]);
-  ctx.beginPath();
-  ctx.arc(cx, cy, 94, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Center gentle plus sign
-  ctx.setLineDash([]);
-  ctx.strokeStyle = `rgba(${colorStr}, 0.72)`;
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(cx - 16, cy);
-  ctx.lineTo(cx + 16, cy);
-  ctx.moveTo(cx, cy - 16);
-  ctx.lineTo(cx, cy + 16);
-  ctx.stroke();
+  // Scattered tiny soft Firefly/dust speckles around perimeter
+  const rand = seededRand(771);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + rand() * 0.25;
+    const rad = 82 + (rand() - 0.5) * 18;
+    const px = cx + Math.cos(a) * rad;
+    const py = cy + Math.sin(a) * rad;
+    const dotG = ctx.createRadialGradient(px, py, 0, px, py, 6);
+    dotG.addColorStop(0, `rgba(${colorStr}, 0.72)`);
+    dotG.addColorStop(1, `rgba(${colorStr}, 0.0)`);
+    ctx.fillStyle = dotG;
+    ctx.beginPath();
+    ctx.arc(px, py, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+/**
+ * Delicate concentric water ripple ring texture for the -1F cavern pond.
+ */
+export function createWaterRippleTexture() {
+  const size = 128;
+  const c = makeCanvas(size, size);
+  const ctx = c.getContext('2d');
+  const cx = size / 2;
+  const cy = size / 2;
+  ctx.clearRect(0, 0, size, size);
+
+  const grad = ctx.createRadialGradient(cx, cy, 36, cx, cy, 58);
+  grad.addColorStop(0, 'rgba(196, 240, 226, 0.0)');
+  grad.addColorStop(0.55, 'rgba(196, 240, 226, 0.42)');
+  grad.addColorStop(0.75, 'rgba(218, 248, 236, 0.14)');
+  grad.addColorStop(1, 'rgba(196, 240, 226, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 58, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+

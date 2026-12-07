@@ -42,12 +42,18 @@ export function createMaterialLibrary() {
       ...extra,
     });
 
+  const grassTexWide = createGrassTexture();
+  grassTexWide.repeat.set(34, 34);
+  const cavernTexWide = createRockTexture('#394c48', '#4a4339', '#2f6556', 0.65);
+  cavernTexWide.repeat.set(28, 28);
+
   return {
-    // 0F Terrain & Nature
+    // 0F Terrain & Nature (vertexColors for warm meadow -> cool distant hills)
     grassTop: new THREE.MeshStandardMaterial({
-      map: grassTex,
+      map: grassTexWide,
       color: 0xffffff,
-      roughness: 0.91,
+      vertexColors: true,
+      roughness: 0.92,
       metalness: 0.0,
       flatShading: true,
     }),
@@ -59,6 +65,8 @@ export function createMaterialLibrary() {
       flatShading: true,
     }),
     earthDeep: matte(0x7c654d, { roughness: 0.93 }),
+    plotSoil: matte(0xcbb794, { roughness: 0.93 }),
+    plotSoilCavern: matte(0x3b4841, { roughness: 0.94 }),
     cobbleStone: matte(0xd6ccb8, { roughness: 0.9 }),
     cobbleWarm: matte(0xc5b89e, { roughness: 0.9 }),
     boulder: new THREE.MeshStandardMaterial({
@@ -68,13 +76,25 @@ export function createMaterialLibrary() {
       metalness: 0.02,
       flatShading: true,
     }),
+    pebbleLight: matte(0xd2c9b8, { roughness: 0.9 }),
+    pebbleMoss: matte(0x526e5c, { roughness: 0.92 }),
 
-    // Foliage (Ghibli sunlit olive-lime vs shaded jade-green)
+    // Foliage (vertex-colored sunlit olive-lime crown -> cool shaded jade underside)
+    foliageVC: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0.0,
+      flatShading: true,
+    }),
     foliageSun: matte(0x95bc5f, { roughness: 0.86 }),
     foliageMid: matte(0x6fa159, { roughness: 0.88 }),
     foliageDeep: matte(0x4b7d59, { roughness: 0.9 }),
+    pineLight: matte(0x5e905f, { roughness: 0.88 }),
+    pineDeep: matte(0x3b6757, { roughness: 0.91 }),
     bushLight: matte(0x88b45c, { roughness: 0.88 }),
     bushDeep: matte(0x578856, { roughness: 0.9 }),
+    grassBlade: matte(0x84b357, { roughness: 0.88, side: THREE.DoubleSide }),
     flowerCream: matte(0xfaf0d2, { roughness: 0.82 }),
     flowerGold: matte(0xf4c451, { roughness: 0.82 }),
     flowerCoral: matte(0xe58665, { roughness: 0.84 }),
@@ -107,8 +127,11 @@ export function createMaterialLibrary() {
       flatShading: true,
     }),
     roofTerracotta: matte(0xc87451, { roughness: 0.86 }),
+    roofTerracottaDark: matte(0xb26243, { roughness: 0.88 }),
     roofCedar: matte(0x966041, { roughness: 0.88 }),
+    roofCedarLight: matte(0xad7450, { roughness: 0.86 }),
     roofSage: matte(0x5f856b, { roughness: 0.87 }),
+    roofSageLight: matte(0x70987c, { roughness: 0.86 }),
     plasterWarm: matte(0xf2e8d4, { roughness: 0.9, flatShading: false }),
     awningStripe: new THREE.MeshStandardMaterial({
       map: awningTex,
@@ -162,16 +185,28 @@ export function createMaterialLibrary() {
       opacity: 0.9,
     }),
 
-    // -1F Cavern Terrain, Roots & Moss
-    cavernFloor: new THREE.MeshStandardMaterial({
+    // Vertical Shaft Rock Strata (vertex-colored topsoil brown -> deep slate -> mossy rock)
+    shaftStrataVC: new THREE.MeshStandardMaterial({
       map: cavernRockTex,
-      color: 0xc2d5cd,
-      roughness: 0.92,
-      metalness: 0.02,
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.0,
       flatShading: true,
     }),
-    cavernRockDark: matte(0x283a36, { roughness: 0.93 }),
-    cavernRockMid: matte(0x374c47, { roughness: 0.91 }),
+
+    // -1F Cavern Terrain, Roots & Moss
+    cavernFloor: new THREE.MeshStandardMaterial({
+      map: cavernTexWide,
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.93,
+      metalness: 0.0,
+      flatShading: true,
+    }),
+    cavernRockDark: matte(0x243632, { roughness: 0.93 }),
+    cavernRockMid: matte(0x354b45, { roughness: 0.91 }),
+    cavernRockWarm: matte(0x444239, { roughness: 0.92 }),
     cavernSoil: matte(0x3a2e25, { roughness: 0.94 }),
     cavernMoss: new THREE.MeshStandardMaterial({
       map: mossTex,
@@ -188,16 +223,29 @@ export function createMaterialLibrary() {
       metalness: 0.0,
       flatShading: true,
     }),
-    vineLeaf: matte(0x4c8a6b, { roughness: 0.86, side: THREE.DoubleSide }),
-    cavernPool: new THREE.MeshStandardMaterial({
-      color: 0x2c6e68,
-      emissive: 0x16423d,
-      emissiveIntensity: 0.45,
-      roughness: 0.22,
-      metalness: 0.12,
-      transparent: true,
-      opacity: 0.82,
+    rootWoodVC: new THREE.MeshStandardMaterial({
+      map: rootBarkTex,
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.91,
+      metalness: 0.0,
+      flatShading: true,
     }),
+    vineLeaf: matte(0x4c8a6b, { roughness: 0.86, side: THREE.DoubleSide }),
+    lilyPad: matte(0x4b8766, { roughness: 0.86 }),
+    reedGreen: matte(0x5d9a72, { roughness: 0.88, side: THREE.DoubleSide }),
+    // Soft translucent low-glare cavern water (high roughness eliminates harsh white specular spot!)
+    cavernPool: new THREE.MeshStandardMaterial({
+      color: 0x26655f,
+      emissive: 0x174a44,
+      emissiveIntensity: 0.5,
+      roughness: 0.78,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.78,
+      envMapIntensity: 0.15,
+    }),
+    cavernPoolBed: matte(0x163834, { roughness: 0.95 }),
 
     // Bioluminescent Mushrooms & Amber Sap (strictly warm amber / seafoam jade, zero purple!)
     mushroomStem: smoothMatte(0xf0e9d6, { roughness: 0.84 }),

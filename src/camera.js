@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { LAYER_THEMES, LAYER_Y } from './config.js';
+import { LAYER_THEMES, LAYER_Y, SHAFT_POS } from './config.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 
-function easeOutCubic(t) {
-  return 1 - Math.pow(1 - t, 3);
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 /**
- * Anti-motion-sickness landscape diorama camera rig + silky 0.7s Cubic.Out
- * layer transition synced with sky, fog, sun, and hemisphere lighting.
+ * Anti-motion-sickness landscape camera rig with 1.3s EaseInOutCubic real
+ * vertical shaft descent/ascent camera choreography synced with FogExp2, sky & lights.
  */
 export function createCameraRig({
   canvas,
@@ -22,19 +22,17 @@ export function createCameraRig({
   onAfterTransition,
 }) {
   const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
-  // Narrow FOV (29 deg) for miniature storybook scroll feel without wide-angle distortion
-  const camera = new THREE.PerspectiveCamera(29, aspect, 0.5, 260);
+  const camera = new THREE.PerspectiveCamera(29, aspect, 0.5, 320);
 
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.065;
   controls.minPolarAngle = Math.PI / 4.2;
   controls.maxPolarAngle = Math.PI / 3.2;
-  controls.minDistance = 26;
+  controls.minDistance = 24;
   controls.maxDistance = 56;
   controls.panBounds = { minX: -10, maxX: 10, minZ: -6, maxZ: 6 };
 
-  // Framing distance adapted cleanly so 16:9 landscape sees the entire camp + flanking woods
   function getIdealDistance(asp) {
     const baseDist = 42.5;
     if (asp < 1.55) {
@@ -57,8 +55,6 @@ export function createCameraRig({
   let currentLayer = 0;
   let transition = null;
 
-  // Scratch colors to avoid per-frame allocations
-  const tmpColor = new THREE.Color();
   const cFromBg = new THREE.Color();
   const cToBg = new THREE.Color();
   const cFromSkyTop = new THREE.Color();
@@ -78,14 +74,16 @@ export function createCameraRig({
   const cFromRim = new THREE.Color();
   const cToRim = new THREE.Color();
 
+  const tmpOffset = new THREE.Vector3();
+  const tmpSpherical = new THREE.Spherical();
+
   function applyThemeImmediate(layer) {
     const th = LAYER_THEMES[layer];
     const baseY = LAYER_Y[layer];
 
     scene.background.setHex(th.bgHex);
     scene.fog.color.setHex(th.fogHex);
-    scene.fog.near = th.fogNear;
-    scene.fog.far = th.fogFar;
+    scene.fog.density = th.fogDensity;
 
     skyDome.material.uniforms.uTopColor.value.setHex(th.skyTopHex);
     skyDome.material.uniforms.uMidColor.value.setHex(th.skyMidHex);
@@ -123,18 +121,25 @@ export function createCameraRig({
 
     if (instant) {
       const dy = toTargetY - controls.target.y;
-      controls.target.y = toTargetY;
-      camera.position.y += dy;
+      controls.target.set(0, toTargetY, 0.2);
+      camera.position.set(
+        0,
+        toTargetY + Math.cos(initPolar) * initDist,
+        0.2 + Math.sin(initPolar) * initDist
+      );
+      void dy;
       currentLayer = targetLayer;
       transition = null;
+      controls.enabled = true;
       applyThemeImmediate(targetLayer);
       controls.update();
       if (onAfterTransition) onAfterTransition(targetLayer);
       return;
     }
 
-    const fromTargetY = controls.target.y;
-    const fromCamOffsetY = camera.position.y - controls.target.y;
+    // Capture current spherical framing relative to target
+    tmpOffset.copy(camera.position).sub(controls.target);
+    tmpSpherical.setFromVector3(tmpOffset);
 
     cFromBg.copy(scene.background);
     cToBg.setHex(toTheme.bgHex);
@@ -155,17 +160,19 @@ export function createCameraRig({
     cFromRim.copy(rimLight.color);
     cToRim.setHex(toTheme.rimColor);
 
+    controls.enabled = false;
     transition = {
       targetLayer,
       elapsed: 0,
-      duration: 0.7,
-      fromTargetY,
-      toTargetY,
-      fromCamOffsetY,
-      fromFogNear: scene.fog.near,
-      toFogNear: toTheme.fogNear,
-      fromFogFar: scene.fog.far,
-      toFogFar: toTheme.fogFar,
+      duration: 1.3, // 1.3s EaseInOutCubic vertical journey through the real rock shaft!
+      fromTarget: controls.target.clone(),
+      toTarget: new THREE.Vector3(0, toTargetY, 0.2),
+      fromRadius: tmpSpherical.radius,
+      toRadius: Math.max(30, Math.min(48, tmpSpherical.radius)),
+      fromTheta: tmpSpherical.theta,
+      fromPhi: tmpSpherical.phi,
+      fromFogDensity: scene.fog.density,
+      toFogDensity: toTheme.fogDensity,
       fromSunInt: sunLight.intensity,
       toSunInt: toTheme.sunIntensity,
       fromSunPos: sunLight.position.clone(),
@@ -189,27 +196,57 @@ export function createCameraRig({
     if (transition) {
       transition.elapsed += dt;
       const rawT = Math.min(1, transition.elapsed / transition.duration);
-      const k = easeOutCubic(rawT);
+      const k = easeInOutCubic(rawT);
 
-      const newTargetY = THREE.MathUtils.lerp(transition.fromTargetY, transition.toTargetY, k);
-      const dy = newTargetY - controls.target.y;
-      controls.target.y = newTargetY;
-      camera.position.y += dy;
+      // Bell curve peaking mid-shaft (rawT = 0.5): swoops closer to the central vertical
+      // rock shaft & gently straightens theta toward front cutaway (+Z) so the player clearly
+      // glides past timber crossbeams, dangling roots & glowing shaft lanterns!
+      const shaftFocus = Math.sin(rawT * Math.PI);
+      const shaftPull = shaftFocus * shaftFocus;
 
+      const curX = THREE.MathUtils.lerp(
+        THREE.MathUtils.lerp(transition.fromTarget.x, transition.toTarget.x, k),
+        SHAFT_POS.x,
+        shaftPull
+      );
+      const curY = THREE.MathUtils.lerp(transition.fromTarget.y, transition.toTarget.y, k);
+      const curZ = THREE.MathUtils.lerp(
+        THREE.MathUtils.lerp(transition.fromTarget.z, transition.toTarget.z, k),
+        SHAFT_POS.z,
+        shaftPull
+      );
+      controls.target.set(curX, curY, curZ);
+
+      // Pull radius in from ~42 -> ~18.5 mid-shaft so the rock walls & lanterns frame the screen,
+      // then smoothly bloom back out into the full 16:9 panoramic view on arrival!
+      const baseRadius = THREE.MathUtils.lerp(transition.fromRadius, transition.toRadius, k);
+      const curRadius = THREE.MathUtils.lerp(baseRadius, 18.5, shaftPull);
+      // Gently align azimuth toward front cutaway during mid-shaft so walls never occlude view
+      const curTheta = THREE.MathUtils.lerp(transition.fromTheta, 0, shaftPull * 0.85);
+      // Slightly level pitch mid-shaft so you gaze straight into the glowing timber shaft
+      const curPhi = THREE.MathUtils.lerp(transition.fromPhi, Math.PI / 2.65, shaftPull * 0.48);
+
+      tmpSpherical.set(curRadius, curPhi, curTheta);
+      tmpOffset.setFromSpherical(tmpSpherical);
+      camera.position.copy(controls.target).add(tmpOffset);
+      camera.lookAt(controls.target);
+
+      // Sync sky, background, FogExp2 color & mid-shaft atmospheric density
       scene.background.copy(cFromBg).lerp(cToBg, k);
       scene.fog.color.copy(cFromFog).lerp(cToFog, k);
-      scene.fog.near = THREE.MathUtils.lerp(transition.fromFogNear, transition.toFogNear, k);
-      scene.fog.far = THREE.MathUtils.lerp(transition.fromFogFar, transition.toFogFar, k);
+      scene.fog.density =
+        THREE.MathUtils.lerp(transition.fromFogDensity, transition.toFogDensity, k) +
+        shaftPull * 0.0045;
 
       skyDome.material.uniforms.uTopColor.value.copy(cFromSkyTop).lerp(cToSkyTop, k);
       skyDome.material.uniforms.uMidColor.value.copy(cFromSkyMid).lerp(cToSkyMid, k);
       skyDome.material.uniforms.uBottomColor.value.copy(cFromSkyBot).lerp(cToSkyBot, k);
-      skyDome.mesh.position.y = newTargetY - 1.1;
+      skyDome.mesh.position.y = curY - 1.1;
 
       sunLight.color.copy(cFromSun).lerp(cToSun, k);
       sunLight.intensity = THREE.MathUtils.lerp(transition.fromSunInt, transition.toSunInt, k);
       sunLight.position.lerpVectors(transition.fromSunPos, transition.toSunPos, k);
-      sunLight.target.position.set(0, newTargetY - 1.1, 0);
+      sunLight.target.position.set(0, curY - 1.1, 0);
       sunLight.target.updateMatrixWorld();
 
       hemiLight.color.copy(cFromHemiSky).lerp(cToHemiSky, k);
@@ -218,20 +255,21 @@ export function createCameraRig({
 
       rimLight.color.copy(cFromRim).lerp(cToRim, k);
       rimLight.intensity = THREE.MathUtils.lerp(transition.fromRimInt, transition.toRimInt, k);
-      rimLight.position.set(-18, newTargetY + 13, -16);
+      rimLight.position.set(-18, curY + 13, -16);
 
       renderer.toneMappingExposure = THREE.MathUtils.lerp(transition.fromExp, transition.toExp, k);
 
       if (rawT >= 1) {
         const finishedLayer = transition.targetLayer;
         transition = null;
+        controls.enabled = true;
+        controls.update();
         if (onAfterTransition) onAfterTransition(finishedLayer);
       }
+      return;
     }
 
     controls.update();
-    // Keep tmpColor referenced silently to keep lint clean
-    void tmpColor;
   }
 
   function onResize() {

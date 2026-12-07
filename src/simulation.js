@@ -123,27 +123,85 @@ export function createSimulation({ mats, surfaceGroup, cavernGroup, shaft, onSta
     group.position.set(def.x, 0, def.z);
     group.rotation.y = def.rotY || 0;
 
-    // Delicate stone rim pad (subtle so grass / moss breathes around it)
-    const baseMat = def.layer === 0 ? mats.cobbleWarm : mats.cavernRockMid;
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(def.radius * 0.62, def.radius * 0.7, 0.14, 10), baseMat);
-    disc.position.y = 0.07;
-    disc.receiveShadow = true;
-    group.add(disc);
+    const emptyDecor = new THREE.Group();
 
-    // Soft pulsing luminous ring cleanly elevated above the pad
+    // Soft flat pale earth / mossy flagstone clearing pad
+    const padMat = def.layer === 0 ? mats.plotSoil : mats.plotSoilCavern;
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(def.radius * 0.78, def.radius * 0.88, 0.09, 10), padMat);
+    pad.position.y = 0.045;
+    pad.receiveShadow = true;
+    emptyDecor.add(pad);
+
+    // 3 inset stepping flagstones for handcrafted texture
+    const flagMat = def.layer === 0 ? mats.cobbleStone : mats.cavernRockMid;
+    for (const [fx, fz, fr] of [[-0.42, 0.25, 0.36], [0.36, -0.3, 0.32], [0.08, 0.45, 0.28]]) {
+      const flag = new THREE.Mesh(new THREE.CylinderGeometry(fr, fr * 1.08, 0.05, 6), flagMat);
+      flag.position.set(fx, 0.09, fz);
+      flag.rotation.y = fx * 2.1;
+      flag.receiveShadow = true;
+      emptyDecor.add(flag);
+    }
+
+    // Ring of varied low-poly river pebbles / mossy boulders encircling the clearing
+    const stoneMatA = def.layer === 0 ? mats.pebbleLight : mats.cavernRockMid;
+    const stoneMatB = def.layer === 0 ? mats.cobbleWarm : mats.cavernMoss;
+    const stoneCount = 11;
+    for (let i = 0; i < stoneCount; i++) {
+      const a = (i / stoneCount) * Math.PI * 2 + (def.x * 0.13);
+      const jitterR = def.radius * (0.82 + ((i * 7) % 5) * 0.025);
+      const s = 0.15 + ((i * 11) % 5) * 0.028;
+      const pebble = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(s, 0),
+        i % 3 === 0 ? stoneMatB : stoneMatA
+      );
+      pebble.scale.set(1.22, 0.56, 1.02);
+      pebble.position.set(Math.cos(a) * jitterR, s * 0.36 + 0.02, Math.sin(a) * jitterR);
+      pebble.rotation.set(i * 0.5, a, i * 0.3);
+      pebble.receiveShadow = true;
+      pebble.castShadow = true;
+      emptyDecor.add(pebble);
+    }
+
+    // Charming miniature wooden signpost tucked at the front-right corner
+    const signGroup = new THREE.Group();
+    signGroup.position.set(def.radius * 0.66, 0.06, def.radius * 0.56);
+    signGroup.rotation.y = -0.35;
+
+    const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.78, 6), mats.woodDark);
+    stake.position.y = 0.39;
+    stake.castShadow = true;
+    signGroup.add(stake);
+
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.32, 0.065), mats.woodPale);
+    plank.position.set(0.02, 0.62, 0.02);
+    plank.rotation.z = 0.07;
+    plank.castShadow = true;
+    signGroup.add(plank);
+
+    // Tiny warm glow bead on -1F signpost so cavern build plots feel inviting
+    if (def.layer === -1) {
+      const bead = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 6), mats.lanternGlow);
+      bead.position.set(0, 0.84, 0);
+      signGroup.add(bead);
+    }
+    emptyDecor.add(signGroup);
+
+    // Whisper-soft warm-dust ground aura (zero sci-fi lines or crosshairs)
     const ringMat = new THREE.MeshBasicMaterial({
       map: def.layer === 0 ? ringTexSurface : ringTexCavern,
       transparent: true,
-      opacity: def.layer === 0 ? 0.88 : 0.94,
+      opacity: def.layer === 0 ? 0.52 : 0.72,
       depthWrite: false,
-      blending: def.layer === -1 ? THREE.AdditiveBlending : THREE.NormalBlending,
+      blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     });
-    const ringMesh = new THREE.Mesh(new THREE.PlaneGeometry(def.radius * 2.15, def.radius * 2.15), ringMat);
+    const ringMesh = new THREE.Mesh(new THREE.PlaneGeometry(def.radius * 2.25, def.radius * 2.25), ringMat);
     ringMesh.rotation.x = -Math.PI / 2;
-    ringMesh.position.y = 0.18;
+    ringMesh.position.y = 0.14;
     ringMesh.renderOrder = 3;
-    group.add(ringMesh);
+    emptyDecor.add(ringMesh);
+
+    group.add(emptyDecor);
 
     // Invisible generous hit cylinder for comfortable mobile touch picking
     const hitMesh = new THREE.Mesh(
@@ -158,7 +216,7 @@ export function createSimulation({ mats, surfaceGroup, cavernGroup, shaft, onSta
 
     registerInteractive(group, { kind: 'slot', slotId: def.slotId, layer: def.layer });
 
-    return { group, ringMesh, ringMat, disc };
+    return { group, emptyDecor, ringMesh, ringMat, signGroup };
   }
 
   function mountBuildingOnRecord(rec, type, animateSpawn = false) {
@@ -170,8 +228,7 @@ export function createSimulation({ mats, surfaceGroup, cavernGroup, shaft, onSta
     mesh.position.y = 0.02;
     rec.padGroup.add(mesh);
     rec.buildingGroup = mesh;
-    if (rec.ringMesh) rec.ringMesh.visible = false;
-    if (rec.disc) rec.disc.visible = false;
+    if (rec.emptyDecor) rec.emptyDecor.visible = false;
 
     registerInteractive(mesh, { kind: 'slot', slotId: rec.def.slotId, layer: rec.def.layer });
 
@@ -212,9 +269,10 @@ export function createSimulation({ mats, surfaceGroup, cavernGroup, shaft, onSta
     const rec = {
       def: p,
       padGroup: visual.group,
+      emptyDecor: visual.emptyDecor,
       ringMesh: visual.ringMesh,
       ringMat: visual.ringMat,
-      disc: visual.disc,
+      signGroup: visual.signGroup,
       buildingGroup: null,
       spawnAnim: null,
       bounceAnim: null,
@@ -349,6 +407,7 @@ export function createSimulation({ mats, surfaceGroup, cavernGroup, shaft, onSta
 
   // ---------- ECONOMY, BUILDING & ELEVATOR LOOP ----------
   let selectedSlotId = null;
+  let hoveredSlotId = null;
   let saveTimer = 0;
   let prodAccum = { wood: 0, mushroom: 0, sap: 0, gold: 0 };
   let elevatorTimer = 2.0; // Start near 0F ready to descend soon
@@ -618,13 +677,24 @@ export function createSimulation({ mats, surfaceGroup, cavernGroup, shaft, onSta
 
   function updateVisuals(elapsed, dt) {
     for (const [slotId, rec] of plotRecords.entries()) {
-      // Pulse empty plot rings
-      if (rec.ringMesh && rec.ringMesh.visible) {
+      // Gentle warm dust aura & mini signpost reaction on hover or click
+      if (rec.emptyDecor && rec.emptyDecor.visible && rec.ringMesh) {
         const isSel = selectedSlotId === slotId;
-        const pulse = 1 + Math.sin(elapsed * 2.8 + rec.def.x) * (isSel ? 0.08 : 0.045);
-        rec.ringMesh.scale.setScalar(isSel ? pulse * 1.12 : pulse);
-        rec.ringMesh.rotation.z = elapsed * (isSel ? 0.45 : 0.14);
-        rec.ringMat.opacity = isSel ? 1.0 : 0.62 + 0.24 * Math.sin(elapsed * 2.8 + rec.def.z);
+        const isHov = hoveredSlotId === slotId;
+        const active = isSel || isHov;
+        const pulse = 1 + Math.sin(elapsed * 2.2 + rec.def.x) * (active ? 0.07 : 0.035);
+        rec.ringMesh.scale.setScalar(isSel ? pulse * 1.14 : isHov ? pulse * 1.07 : pulse);
+        rec.ringMesh.rotation.z = elapsed * (active ? 0.22 : 0.07);
+
+        const baseOp = rec.def.layer === 0 ? 0.42 : 0.62;
+        const targetOp = isSel ? 0.96 : isHov ? 0.82 : baseOp + 0.16 * Math.sin(elapsed * 2.2 + rec.def.z);
+        rec.ringMat.opacity += (targetOp - rec.ringMat.opacity) * Math.min(1, dt * 10);
+
+        if (rec.signGroup) {
+          const targetY = active ? 0.16 : 0.06;
+          rec.signGroup.position.y += (targetY - rec.signGroup.position.y) * Math.min(1, dt * 12);
+          rec.signGroup.rotation.z = active ? Math.sin(elapsed * 5.0) * 0.06 : 0;
+        }
       }
 
       // Elastic scale-in build animation (0 -> 1)
@@ -653,6 +723,10 @@ export function createSimulation({ mats, surfaceGroup, cavernGroup, shaft, onSta
         rec.buildingGroup.userData.update(elapsed, dt);
       }
     }
+  }
+
+  function setHoveredSlot(slotId) {
+    hoveredSlotId = slotId;
   }
 
   function update(elapsed, dt) {
@@ -687,6 +761,7 @@ export function createSimulation({ mats, surfaceGroup, cavernGroup, shaft, onSta
     upgradeSlot,
     harvestSlot,
     selectSlot,
+    setHoveredSlot,
     markVisitedCavern,
     resetProgress,
     update,

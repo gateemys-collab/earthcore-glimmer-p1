@@ -20,25 +20,55 @@ function enableShadows(group, cast = true, receive = true) {
 }
 
 /**
- * Low-Poly Ghibli cluster-canopy tree:
- * curved tapered trunk + layered sunlit top puffs & cool-shaded lower foliage.
+ * Applies warm sunlit crown -> cool shaded jade underside vertex colors to a foliage puff
+ * for authentic Ghibli painted volume.
+ */
+function paintFoliageGeometry(geo, topHex, midHex, botHex) {
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const cTop = new THREE.Color(topHex);
+  const cMid = new THREE.Color(midHex);
+  const cBot = new THREE.Color(botHex);
+  const tmp = new THREE.Color();
+
+  geo.computeBoundingBox();
+  const minY = geo.boundingBox.min.y;
+  const maxY = geo.boundingBox.max.y;
+  const span = Math.max(0.001, maxY - minY);
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    // Bias slightly toward warm sun (+X, +Y, +Z) vs cool shadow (-X, -Y, -Z)
+    const h = THREE.MathUtils.clamp((y - minY) / span + (x * 0.14 + z * 0.1), 0, 1);
+    if (h > 0.5) {
+      tmp.copy(cMid).lerp(cTop, (h - 0.5) * 2);
+    } else {
+      tmp.copy(cBot).lerp(cMid, h * 2);
+    }
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+/**
+ * Vertex-colored Ghibli broadleaf cluster tree with warm sunlit crown & cool jade underside.
  */
 export function createGhibliTree(mats, scale = 1, seed = 1) {
   const rand = seeded(seed);
   const tree = new THREE.Group();
 
-  // Tapered organic trunk
-  const trunkH = 2.0 + rand() * 0.7;
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18, 0.34, trunkH, 6),
-    mats.bark
-  );
+  const trunkH = 2.0 + rand() * 0.75;
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.34, trunkH, 6), mats.bark);
   trunk.position.y = trunkH * 0.5;
   trunk.rotation.z = (rand() - 0.5) * 0.14;
   trunk.rotation.x = (rand() - 0.5) * 0.1;
   tree.add(trunk);
 
-  // Small flared roots at base
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + rand() * 0.6;
     const root = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.65, 5), mats.bark);
@@ -48,32 +78,68 @@ export function createGhibliTree(mats, scale = 1, seed = 1) {
     tree.add(root);
   }
 
-  // Layered foliage canopy puffs (bottom shaded jade -> mid -> warm sunlit crown)
+  // Subtle tree-to-tree Ghibli palette shift (olive gold / spring meadow / lush sage)
+  const palettes = [
+    [0xb2d166, 0x79aa57, 0x3f6e59],
+    [0xa4c960, 0x6ea058, 0x3b6c5a],
+    [0xc1d56e, 0x85b158, 0x467456],
+  ];
+  const [topC, midC, botC] = palettes[Math.floor(rand() * palettes.length)];
+
   const puffs = [
-    { x: -0.58, y: trunkH + 0.15, z: 0.28, r: 0.92, mat: mats.foliageDeep },
-    { x: 0.56, y: trunkH + 0.12, z: -0.25, r: 0.88, mat: mats.foliageDeep },
-    { x: 0.08, y: trunkH + 0.25, z: -0.52, r: 0.85, mat: mats.foliageMid },
-    { x: -0.18, y: trunkH + 0.58, z: 0.34, r: 0.96, mat: mats.foliageMid },
-    { x: 0.44, y: trunkH + 0.68, z: 0.18, r: 0.84, mat: mats.foliageSun },
-    { x: -0.02, y: trunkH + 1.08, z: -0.02, r: 0.95, mat: mats.foliageSun },
+    { x: -0.58, y: trunkH + 0.14, z: 0.28, r: 0.92 },
+    { x: 0.56, y: trunkH + 0.12, z: -0.25, r: 0.88 },
+    { x: 0.08, y: trunkH + 0.26, z: -0.52, r: 0.85 },
+    { x: -0.18, y: trunkH + 0.58, z: 0.34, r: 0.96 },
+    { x: 0.44, y: trunkH + 0.72, z: 0.18, r: 0.86 },
+    { x: -0.02, y: trunkH + 1.12, z: -0.02, r: 0.96 },
   ];
 
   for (const p of puffs) {
     const geo = new THREE.IcosahedronGeometry(p.r, 1);
-    // Gentle organic squash for storybook tree silhouette
     geo.scale(1.08 + rand() * 0.14, 0.82 + rand() * 0.12, 1.05 + rand() * 0.14);
-    const mesh = new THREE.Mesh(geo, p.mat);
+    paintFoliageGeometry(geo, topC, midC, botC);
+    const mesh = new THREE.Mesh(geo, mats.foliageVC);
     mesh.position.set(
       p.x + (rand() - 0.5) * 0.18,
       p.y + (rand() - 0.5) * 0.12,
       p.z + (rand() - 0.5) * 0.18
     );
-    mesh.rotation.set(rand() * 2, rand() * 2, rand() * 2);
+    mesh.rotation.set(rand() * 0.4, rand() * 2, rand() * 0.4);
     tree.add(mesh);
   }
 
   tree.scale.setScalar(scale);
   return enableShadows(tree, true, true);
+}
+
+/**
+ * Tiered Low-Poly woodland pine tree for distant hills & treeline silhouette variety.
+ */
+export function createGhibliPine(mats, scale = 1, seed = 55) {
+  const rand = seeded(seed);
+  const g = new THREE.Group();
+
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.26, 1.8, 6), mats.bark);
+  trunk.position.y = 0.9;
+  g.add(trunk);
+
+  const tiers = [
+    { y: 1.9, r: 1.38, h: 1.75 },
+    { y: 3.05, r: 1.08, h: 1.6 },
+    { y: 4.1, r: 0.76, h: 1.45 },
+  ];
+  for (const t of tiers) {
+    const geo = new THREE.ConeGeometry(t.r, t.h, 7);
+    paintFoliageGeometry(geo, 0x8db664, 0x56885d, 0x335d56);
+    const cone = new THREE.Mesh(geo, mats.foliageVC);
+    cone.position.y = t.y;
+    cone.rotation.y = rand() * Math.PI;
+    g.add(cone);
+  }
+
+  g.scale.setScalar(scale);
+  return enableShadows(g, true, true);
 }
 
 function createBush(mats, scale = 1, seed = 11) {
@@ -94,6 +160,24 @@ function createBush(mats, scale = 1, seed = 11) {
     g.add(m);
   }
   g.scale.setScalar(scale);
+  return enableShadows(g, true, true);
+}
+
+function createRusticFence(mats, length = 3.2) {
+  const g = new THREE.Group();
+  const posts = Math.max(2, Math.round(length / 1.4) + 1);
+  for (let i = 0; i < posts; i++) {
+    const x = -length * 0.5 + (i / (posts - 1)) * length;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 0.88, 6), mats.woodDark);
+    post.position.set(x, 0.44, 0);
+    post.rotation.z = ((i % 2) - 0.5) * 0.06;
+    g.add(post);
+  }
+  for (const ry of [0.34, 0.66]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(length + 0.2, 0.08, 0.065), mats.woodWarm);
+    rail.position.y = ry;
+    g.add(rail);
+  }
   return enableShadows(g, true, true);
 }
 
@@ -160,7 +244,6 @@ export function createCampfire(mats) {
   const group = new THREE.Group();
   group.position.set(CAMPFIRE_POS.x, 0, CAMPFIRE_POS.z);
 
-  // Stone ring
   const stoneCount = 9;
   for (let i = 0; i < stoneCount; i++) {
     const a = (i / stoneCount) * Math.PI * 2;
@@ -171,12 +254,10 @@ export function createCampfire(mats) {
     group.add(stone);
   }
 
-  // Ash bed
   const ash = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.72, 0.08, 8), mats.cavernSoil);
   ash.position.y = 0.04;
   group.add(ash);
 
-  // Crisscrossed logs
   for (let i = 0; i < 4; i++) {
     const log = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.1, 1.05, 6), mats.woodDark);
     const a = (i / 4) * Math.PI + 0.3;
@@ -186,7 +267,6 @@ export function createCampfire(mats) {
     group.add(log);
   }
 
-  // Animated Low-Poly flame tongues
   const flameGroup = new THREE.Group();
   flameGroup.position.y = 0.3;
 
@@ -209,12 +289,10 @@ export function createCampfire(mats) {
   flameGroup.add(coreFlame);
   group.add(flameGroup);
 
-  // Dynamic breathing warm orange PointLight
   const fireLight = new THREE.PointLight(0xff9d47, 5.2, 13, 1.6);
   fireLight.position.set(0, 1.05, 0);
   group.add(fireLight);
 
-  // Cozy sitting log benches flanking the campfire
   for (const [bx, bz, rot] of [[-1.35, 0.65, 0.62], [1.28, 0.72, -0.58]]) {
     const bench = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 1.45, 7), mats.bark);
     bench.rotation.z = Math.PI / 2;
@@ -241,17 +319,14 @@ export function createCampfire(mats) {
 
 /**
  * 0F Initial / Buildable: 林间伐木营地
- * Slanted wooden work shed, stacked log pile, stump with embedded hand-axe, wooden barrels.
  */
 export function createLumberCamp(mats) {
   const group = new THREE.Group();
 
-  // Packed dirt / timber work pad
   const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.5, 0.14, 9), mats.earthCliff);
   pad.position.y = 0.07;
   group.add(pad);
 
-  // Slanted wooden work shed
   const shed = new THREE.Group();
   shed.position.set(-0.55, 0.12, -0.45);
 
@@ -259,7 +334,6 @@ export function createLumberCamp(mats) {
   deck.position.y = 0.08;
   shed.add(deck);
 
-  // Back wall + partial side wall
   const backWall = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.65, 0.14), mats.woodWarm);
   backWall.position.set(0, 0.96, -0.82);
   shed.add(backWall);
@@ -268,20 +342,25 @@ export function createLumberCamp(mats) {
   sideWall.position.set(-1.1, 1.06, 0);
   shed.add(sideWall);
 
-  // Front support posts (taller in front for slanted shed roof)
   for (const [px, pz, h] of [[-1.06, 0.82, 2.25], [1.06, 0.82, 2.25], [1.06, -0.82, 1.75]]) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.1, h, 6), mats.woodDark);
     post.position.set(px, h * 0.5 + 0.1, pz);
     shed.add(post);
   }
 
-  // Slanted plank roof with wooden rafters
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.18, 2.35), mats.roofCedar);
+  // Dual-tone layered wooden shingle roof
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.82, 0.16, 2.38), mats.roofCedar);
   roof.position.set(0, 2.18, 0.02);
   roof.rotation.x = -0.25;
   shed.add(roof);
 
-  // Workbench inside shed
+  for (const rz of [-0.55, 0.45]) {
+    const course = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.08, 0.72), mats.roofCedarLight);
+    course.position.set(0, 2.26 + rz * 0.25, rz);
+    course.rotation.x = -0.25;
+    shed.add(course);
+  }
+
   const benchTop = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.1, 0.62), mats.woodPale);
   benchTop.position.set(0.05, 0.78, -0.35);
   shed.add(benchTop);
@@ -291,14 +370,12 @@ export function createLumberCamp(mats) {
     shed.add(leg);
   }
 
-  // Hanging warm lantern under shed eaves
   const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.1, 0.24, 6), mats.lanternGlow);
   lamp.position.set(1.06, 1.98, 0.96);
   shed.add(lamp);
 
   group.add(shed);
 
-  // Stacked log pile (pyramid of individual tapered logs with cut ends)
   const logPile = new THREE.Group();
   logPile.position.set(1.18, 0.14, 0.18);
   logPile.rotation.y = 0.22;
@@ -326,12 +403,10 @@ export function createLumberCamp(mats) {
   }
   group.add(logPile);
 
-  // Chopping stump with embedded axe in foreground
   const chopStump = createStump(mats, true);
   chopStump.position.set(0.35, 0.12, 1.25);
   group.add(chopStump);
 
-  // Coopered wooden barrels
   for (const [bx, bz, s] of [[-1.55, 0.95, 1.0], [-1.05, 1.38, 0.86]]) {
     const barrel = new THREE.Group();
     const bBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.68, 8), mats.woodWarm);
@@ -353,23 +428,18 @@ export function createLumberCamp(mats) {
 
 /**
  * 0F Initial / Buildable: 奇物杂货站
- * Cottage with warm-white & sage-green striped awning, glowing mushroom jar shelves,
- * doorway warm lantern, and hanging wooden sign.
  */
 export function createCurioShop(mats) {
   const group = new THREE.Group();
 
-  // Stone foundation terrace
   const base = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.6, 0.2, 9), mats.cobbleWarm);
   base.position.y = 0.1;
   group.add(base);
 
-  // Wooden shop porch deck
   const porch = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.18, 2.75), mats.woodDark);
   porch.position.set(0, 0.24, 0.12);
   group.add(porch);
 
-  // Main cottage walls (warm hand-plastered cream + corner timber beams)
   const body = new THREE.Mesh(new THREE.BoxGeometry(2.65, 1.85, 2.05), mats.plasterWarm);
   body.position.set(0, 1.24, -0.18);
   group.add(body);
@@ -380,18 +450,23 @@ export function createCurioShop(mats) {
     group.add(beam);
   }
 
-  // Pitched sage-green shingle roof with warm wood fascia
-  const roofL = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.18, 2.7), mats.roofSage);
-  roofL.position.set(-0.76, 2.66, -0.16);
-  roofL.rotation.z = 0.56;
-  group.add(roofL);
+  // Layered sage shingle pitched roof + warm timber ridge
+  for (const side of [-1, 1]) {
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.16, 2.7), mats.roofSage);
+    roof.position.set(side * 0.76, 2.66, -0.16);
+    roof.rotation.z = -side * 0.56;
+    group.add(roof);
 
-  const roofR = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.18, 2.7), mats.roofSage);
-  roofR.position.set(0.76, 2.66, -0.16);
-  roofR.rotation.z = -0.56;
-  group.add(roofR);
+    const upperTier = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 2.74), mats.roofSageLight);
+    upperTier.position.set(side * 0.44, 2.9, -0.16);
+    upperTier.rotation.z = -side * 0.56;
+    group.add(upperTier);
+  }
 
-  // Gable infill triangles
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, 2.82), mats.woodDark);
+  ridge.position.set(0, 3.2, -0.16);
+  group.add(ridge);
+
   const gableGeo = new THREE.ConeGeometry(1.36, 1.05, 4);
   gableGeo.rotateY(Math.PI / 4);
   const gable = new THREE.Mesh(gableGeo, mats.woodPale);
@@ -399,25 +474,21 @@ export function createCurioShop(mats) {
   gable.position.set(0, 2.6, -0.18);
   group.add(gable);
 
-  // Warm-white & sage-green striped awning over front counter
   const awning = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.08, 1.18), mats.awningStripe);
   awning.position.set(0, 1.92, 1.24);
   awning.rotation.x = 0.34;
   group.add(awning);
 
-  // Scalloped front valance strip
   const valance = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.22, 0.06), mats.awningStripe);
   valance.position.set(0, 1.64, 1.78);
   group.add(valance);
 
-  // Awning wooden struts
   for (const sx of [-1.26, 1.26]) {
     const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 1.55, 6), mats.woodDark);
     strut.position.set(sx, 1.05, 1.56);
     group.add(strut);
   }
 
-  // Display counter + glowing mushroom jars!
   const counter = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.72, 0.58), mats.woodWarm);
   counter.position.set(0, 0.68, 1.18);
   group.add(counter);
@@ -426,7 +497,6 @@ export function createCurioShop(mats) {
   counterTop.position.set(0, 1.06, 1.18);
   group.add(counterTop);
 
-  // Glowing jars on the shop shelf
   const jarConfigs = [
     [-0.78, 1.24, 1.18, 0.14, true],
     [-0.42, 1.22, 1.24, 0.11, false],
@@ -450,12 +520,10 @@ export function createCurioShop(mats) {
     group.add(cork);
   }
 
-  // Warm glowing side window
   const win = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.66, 0.68), mats.windowGlow);
   win.position.set(-1.33, 1.32, -0.15);
   group.add(win);
 
-  // Doorway warm hanging lantern & hanging wooden sign
   const signArm = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.08, 0.08), mats.woodDark);
   signArm.position.set(1.56, 2.04, 0.92);
   group.add(signArm);
@@ -476,23 +544,19 @@ export function createCurioShop(mats) {
 }
 
 /**
- * 0F Buildable: 营地木屋
- * Steeply pitched log cabin, warm glowing lattice windows, chimney emitting white smoke, flower pots.
+ * 0F Buildable: 营地木屋 (with layered dual-tone terracotta roof shingles & chimney smoke)
  */
 export function createCampCabin(mats) {
   const group = new THREE.Group();
 
-  // Stone foundation
   const plinth = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.28, 2.35), mats.cobbleWarm);
   plinth.position.y = 0.14;
   group.add(plinth);
 
-  // Warm log cabin body
   const walls = new THREE.Mesh(new THREE.BoxGeometry(2.25, 1.52, 2.02), mats.woodWarm);
   walls.position.y = 1.02;
   group.add(walls);
 
-  // Corner log notches protruding slightly for rich silhouette
   for (const cx of [-1.14, 1.14]) {
     for (const cy of [0.55, 0.95, 1.35]) {
       const notch = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.28, 6), mats.woodDark);
@@ -502,18 +566,23 @@ export function createCampCabin(mats) {
     }
   }
 
-  // Steep terracotta-wood pitched roof
-  const roofL = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.18, 2.58), mats.roofTerracotta);
-  roofL.position.set(-0.68, 2.46, 0);
-  roofL.rotation.z = 0.72;
-  group.add(roofL);
+  // Dual-tone steep terracotta shingle roof + timber ridge
+  for (const side of [-1, 1]) {
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.16, 2.58), mats.roofTerracotta);
+    roof.position.set(side * 0.68, 2.46, 0);
+    roof.rotation.z = -side * 0.72;
+    group.add(roof);
 
-  const roofR = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.18, 2.58), mats.roofTerracotta);
-  roofR.position.set(0.68, 2.46, 0);
-  roofR.rotation.z = -0.72;
-  group.add(roofR);
+    const eaveBand = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.08, 2.62), mats.roofTerracottaDark);
+    eaveBand.position.set(side * 0.96, 2.19, 0);
+    eaveBand.rotation.z = -side * 0.72;
+    group.add(eaveBand);
+  }
 
-  // Front & back gable triangles
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 2.68), mats.woodDark);
+  ridge.position.set(0, 3.16, 0);
+  group.add(ridge);
+
   const gableGeo = new THREE.ConeGeometry(1.18, 1.32, 4);
   gableGeo.rotateY(Math.PI / 4);
   const gable = new THREE.Mesh(gableGeo, mats.woodPale);
@@ -521,7 +590,6 @@ export function createCampCabin(mats) {
   gable.position.set(0, 2.42, 0);
   group.add(gable);
 
-  // Arched front wooden door
   const door = new THREE.Mesh(new THREE.BoxGeometry(0.64, 1.06, 0.1), mats.woodDark);
   door.position.set(-0.34, 0.82, 1.02);
   group.add(door);
@@ -530,7 +598,6 @@ export function createCampCabin(mats) {
   knob.position.set(-0.14, 0.8, 1.1);
   group.add(knob);
 
-  // Warm glowing lattice window (front + right side)
   const addLatticeWindow = (x, y, z, rotY = 0) => {
     const wg = new THREE.Group();
     const frame = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.68, 0.1), mats.woodDark);
@@ -545,7 +612,6 @@ export function createCampCabin(mats) {
   addLatticeWindow(0.5, 1.05, 1.02, 0);
   addLatticeWindow(1.14, 1.08, 0.05, Math.PI / 2);
 
-  // Stone chimney stack
   const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.55, 0.46), mats.boulder);
   chimney.position.set(0.66, 2.75, -0.45);
   group.add(chimney);
@@ -554,12 +620,10 @@ export function createCampCabin(mats) {
   chimneyRim.position.set(0.66, 3.55, -0.45);
   group.add(chimneyRim);
 
-  // Subtle warm glow around cabin window
   const cabinLight = new THREE.PointLight(0xffc978, 2.0, 7.5, 1.6);
   cabinLight.position.set(0.45, 1.15, 1.45);
   group.add(cabinLight);
 
-  // Front doorstep & terracotta flower pots
   const step = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.45), mats.woodPale);
   step.position.set(-0.34, 0.24, 1.32);
   group.add(step);
@@ -578,7 +642,6 @@ export function createCampCabin(mats) {
     group.add(bloom);
   }
 
-  // Animated soft white chimney smoke puffs
   const smokePuffs = [];
   const smokeGeo = new THREE.IcosahedronGeometry(0.18, 1);
   for (let i = 0; i < 4; i++) {
@@ -613,65 +676,97 @@ export function createCampCabin(mats) {
 }
 
 /**
- * Creates the wide 1.6:1 horizontal 0F Surface Woodland Camp plateau,
- * stone paths, flanking Ghibli trees, bushes, boulders, flowers & campfire.
+ * Evaluates rolling 0F hillside terrain height at world (x, z).
+ * - Playable clearing (elliptical r <= 14.8): strictly flat y = 0.0
+ * - Central shaft mouth (r < 2.0): depressed into the open vertical rock shaft
+ * - Outer rolling hills (r > 15): gentle Low-Poly hills rising higher behind & beside camp,
+ *   staying low in front so the camera never gets obstructed!
+ */
+export function sampleSurfaceHeight(x, z) {
+  const ds = Math.hypot(x - SHAFT_POS.x, z - SHAFT_POS.z);
+  if (ds < 1.95) {
+    return -2.4 * (1 - ds / 1.95);
+  }
+  const rEllip = Math.hypot(x / 16.5, z / 10.5);
+  if (rEllip <= 0.95) return 0;
+
+  const t = Math.min(1, (rEllip - 0.95) / 1.85);
+  const smooth = t * t * (3 - 2 * t);
+  // Keep front foreground (+Z) low and gentle; build lush hills in rear (-Z) and flanks (+/-X)
+  const dirWeight = z > 10 ? 0.24 : z < -6 ? 1.35 : 0.85;
+  const wave =
+    Math.sin(x * 0.055 + 0.5) * Math.cos(z * 0.065) * 4.5 +
+    Math.sin(x * 0.11 - z * 0.09) * 2.2 +
+    5.4;
+  return Math.max(-0.4, smooth * dirWeight * wave);
+}
+
+/**
+ * Creates the infinite rolling 0F Surface Woodland Earth (300x300 radius 150),
+ * far misty hills & pine/broadleaf forests, rustic wooden fences, grass tufts,
+ * pebbles, paths & campfire.
  */
 export function createSurfaceEnvironment(mats) {
   const group = new THREE.Group();
 
-  // Wide horizontal diorama plateau (~35w x 21d) with organically shaped perimeter
-  const plateauGeo = new THREE.CylinderGeometry(11.4, 10.6, 1.8, 24, 2);
-  plateauGeo.scale(1.62, 1.0, 0.96);
-  const pos = plateauGeo.attributes.position;
+  // Vast infinite-horizon terrain mesh (300 x 300) with vertex colors
+  const terrainGeo = new THREE.PlaneGeometry(300, 300, 108, 108);
+  terrainGeo.rotateX(-Math.PI / 2);
+  const pos = terrainGeo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+
+  const cClearing = new THREE.Color(0xf6f6e6); // Warm sunlit meadow tint
+  const cMidGrass = new THREE.Color(0xdbe8cc); // Lush mid-meadow
+  const cHill = new THREE.Color(0xb6d3ba); // Cooler sage hillside
+  const cFar = new THREE.Color(0x9bc4c4); // Misty teal-sage distant ridge
+  const tmpC = new THREE.Color();
+
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
-    const y = pos.getY(i);
     const z = pos.getZ(i);
-    const ang = Math.atan2(z, x);
-    const radialWobble = 1 + 0.045 * Math.sin(ang * 5) + 0.03 * Math.cos(ang * 3 + 0.8);
-    pos.setX(i, x * radialWobble);
-    pos.setZ(i, z * radialWobble);
+    const y = sampleSurfaceHeight(x, z);
+    pos.setY(i, y);
+
+    const dist = Math.hypot(x, z);
+    if (dist < 14) {
+      const sunPatch = 0.5 + 0.5 * Math.sin(x * 0.22 + z * 0.18);
+      tmpC.copy(cMidGrass).lerp(cClearing, 0.45 + 0.4 * sunPatch);
+    } else if (dist < 42) {
+      tmpC.copy(cMidGrass).lerp(cHill, (dist - 14) / 28);
+    } else {
+      tmpC.copy(cHill).lerp(cFar, Math.min(1, (dist - 42) / 55));
+    }
+    colors[i * 3] = tmpC.r;
+    colors[i * 3 + 1] = tmpC.g;
+    colors[i * 3 + 2] = tmpC.b;
   }
-  plateauGeo.computeVertexNormals();
+  terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  terrainGeo.computeVertexNormals();
 
-  const grassPlateau = new THREE.Mesh(plateauGeo, mats.grassTop);
-  grassPlateau.position.y = -0.9;
-  grassPlateau.receiveShadow = true;
-  grassPlateau.castShadow = false;
-  group.add(grassPlateau);
+  const terrain = new THREE.Mesh(terrainGeo, mats.grassTop);
+  terrain.receiveShadow = true;
+  group.add(terrain);
 
-  // Faceted floating-diorama earthen cliff underside
-  const skirtGeo = new THREE.ConeGeometry(11.2, 5.4, 18, 2);
-  skirtGeo.rotateX(Math.PI);
-  skirtGeo.scale(1.56, 1.0, 0.92);
-  const sp = skirtGeo.attributes.position;
-  for (let i = 0; i < sp.count; i++) {
-    const x = sp.getX(i);
-    const y = sp.getY(i);
-    const z = sp.getZ(i);
-    const ang = Math.atan2(z, x);
-    const jag = 1 + 0.07 * Math.sin(ang * 7 + y * 0.6);
-    sp.setX(i, x * jag);
-    sp.setZ(i, z * jag);
+  // Central stone plaza ring around the open shaft mouth (4 wide stone slabs leaving shaft open!)
+  const plazaSlabs = [
+    [0, SHAFT_POS.z + 2.75, 4.8, 0.08, 1.7],
+    [0, SHAFT_POS.z - 2.75, 4.8, 0.08, 1.5],
+    [-2.85, SHAFT_POS.z, 1.7, 0.08, 4.6],
+    [2.85, SHAFT_POS.z, 1.7, 0.08, 4.6],
+  ];
+  for (const [px, pz, w, h, d] of plazaSlabs) {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats.cobbleStone);
+    slab.position.set(px, 0.035, pz);
+    slab.receiveShadow = true;
+    group.add(slab);
   }
-  skirtGeo.computeVertexNormals();
-  const skirt = new THREE.Mesh(skirtGeo, mats.earthCliff);
-  skirt.position.y = -4.25;
-  skirt.receiveShadow = true;
-  group.add(skirt);
-
-  // Central stone plaza around the shaft
-  const plaza = new THREE.Mesh(new THREE.CylinderGeometry(3.65, 3.85, 0.08, 12), mats.cobbleStone);
-  plaza.position.set(SHAFT_POS.x, 0.03, SHAFT_POS.z + 0.35);
-  plaza.receiveShadow = true;
-  group.add(plaza);
 
   // Winding stepping-stone cobblestone path spanning left camp -> center shaft -> right curio shop
   const pathPoints = [
     [-9.2, 1.2], [-7.8, 1.5], [-6.4, 1.4], [-4.9, 1.2], [-3.5, 0.9],
     [3.4, 0.9], [4.9, 1.3], [6.4, 1.5], [7.9, 1.4], [9.3, 1.1],
-    [-2.5, 2.2], [-3.2, 2.8], // spur to campfire
-    [-1.4, -3.2], [1.4, -3.2], // subtle back stepping stones
+    [-2.5, 2.2], [-3.2, 2.8],
+    [-1.4, -3.5], [1.4, -3.5],
   ];
   const rand = seeded(808);
   for (let i = 0; i < pathPoints.length; i++) {
@@ -687,77 +782,162 @@ export function createSurfaceEnvironment(mats) {
     group.add(stone);
   }
 
-  // Flanking layered Ghibli woodland trees (framing left, right, and rear panorama without blocking sightline!)
-  const treeSpecs = [
-    // Far left woodland cluster
-    [-15.4, -3.8, 1.28, 11],
-    [-14.6, 1.4, 1.12, 12],
-    [-13.5, -6.2, 1.05, 13],
-    [-12.8, 5.4, 0.96, 14],
-    [-16.6, -1.0, 1.18, 15],
-    // Rear treeline framing the horizon
-    [-9.8, -7.2, 1.15, 16],
-    [-6.2, -7.8, 1.22, 17],
-    [-2.4, -7.5, 0.95, 18],
-    [2.6, -7.6, 1.08, 19],
-    [6.5, -7.7, 1.24, 20],
-    [10.4, -7.0, 1.12, 21],
-    // Far right woodland cluster
-    [14.2, -4.8, 1.22, 22],
-    [15.8, -1.6, 1.3, 23],
-    [14.8, 2.4, 1.08, 24],
-    [12.6, 5.6, 0.92, 25],
+  // Rustic split-rail wooden fences framing meadow edges
+  const fenceSpecs = [
+    [-12.4, 5.4, 3.0, 0.32],
+    [-5.8, 7.6, 3.6, 0.06],
+    [4.4, 7.5, 3.4, -0.1],
+    [12.4, 5.6, 2.8, -0.36],
+    [-10.2, -6.5, 3.2, -0.22],
+    [9.8, -6.4, 3.2, 0.24],
   ];
-  for (const [tx, tz, sc, sd] of treeSpecs) {
-    const tree = createGhibliTree(mats, sc, sd);
-    tree.position.set(tx, 0, tz);
+  for (const [fx, fz, len, rot] of fenceSpecs) {
+    const f = createRusticFence(mats, len);
+    f.position.set(fx, sampleSurfaceHeight(fx, fz), fz);
+    f.rotation.y = rot;
+    group.add(f);
+  }
+
+  // Close camp framing woodland (mix of Ghibli broadleaf trees & slender pines)
+  const nearTrees = [
+    [-15.4, -3.8, 1.28, 11, false],
+    [-14.6, 1.4, 1.12, 12, false],
+    [-13.5, -6.6, 1.15, 13, true],
+    [-13.2, 5.4, 0.96, 14, false],
+    [-17.0, -0.8, 1.25, 15, true],
+    [-9.8, -7.8, 1.18, 16, false],
+    [-6.2, -8.5, 1.28, 17, true],
+    [-2.2, -8.2, 1.02, 18, false],
+    [2.6, -8.4, 1.15, 19, true],
+    [6.5, -8.2, 1.24, 20, false],
+    [10.6, -7.5, 1.18, 21, true],
+    [14.2, -4.8, 1.22, 22, false],
+    [16.0, -1.4, 1.32, 23, true],
+    [14.8, 2.6, 1.08, 24, false],
+    [13.4, 5.8, 0.94, 25, false],
+  ];
+  for (const [tx, tz, sc, sd, isPine] of nearTrees) {
+    const tree = isPine ? createGhibliPine(mats, sc, sd) : createGhibliTree(mats, sc, sd);
+    tree.position.set(tx, sampleSurfaceHeight(tx, tz) - 0.12, tz);
     group.add(tree);
   }
 
-  // Bushes, scattered boulders, stumps, and wildflowers
+  // Distant hillside forest silhouettes melting naturally into Shinkai sky-cyan fog!
+  const hillRand = seeded(909);
+  const farPineGeo = paintFoliageGeometry(new THREE.ConeGeometry(1.5, 4.4, 7), 0x8eb868, 0x55875e, 0x35615a);
+  const farCrownGeo = paintFoliageGeometry(new THREE.IcosahedronGeometry(1.55, 1), 0xa8cc66, 0x6ea05b, 0x3f6e5c);
+  const farTrunkGeo = new THREE.CylinderGeometry(0.18, 0.3, 2.2, 5);
+
+  for (let i = 0; i < 42; i++) {
+    const ang = -Math.PI * 1.12 + hillRand() * Math.PI * 1.24;
+    const dist = 20 + hillRand() * 52;
+    const tx = Math.cos(ang) * dist * 1.22;
+    const tz = Math.sin(ang) * dist;
+    if (tz > 12) continue;
+    const ty = sampleSurfaceHeight(tx, tz);
+    const sc = 1.05 + hillRand() * 1.15;
+
+    const tree = new THREE.Group();
+    const tr = new THREE.Mesh(farTrunkGeo, mats.bark);
+    tr.position.y = 1.1;
+    tree.add(tr);
+
+    const isPine = hillRand() > 0.4;
+    const crown = new THREE.Mesh(isPine ? farPineGeo : farCrownGeo, mats.foliageVC);
+    crown.position.y = isPine ? 3.2 : 2.9;
+    crown.scale.set(1, isPine ? 1 : 0.85, 1);
+    tree.add(crown);
+
+    tree.scale.setScalar(sc);
+    tree.position.set(tx, ty - 0.25, tz);
+    tree.rotation.y = hillRand() * Math.PI * 2;
+    group.add(tree);
+  }
+
+  // Low instanced grass tufts across the meadow clearing (1 draw call!)
+  const tuftGeo = new THREE.ConeGeometry(0.11, 0.34, 4);
+  tuftGeo.translate(0, 0.17, 0);
+  const tuftCount = 140;
+  const tuftInst = new THREE.InstancedMesh(tuftGeo, mats.grassBlade, tuftCount);
+  const dummy = new THREE.Object3D();
+  const tRand = seeded(615);
+  let placed = 0;
+  for (let i = 0; i < 220 && placed < tuftCount; i++) {
+    const gx = (tRand() - 0.5) * 32;
+    const gz = (tRand() - 0.5) * 20;
+    if (Math.hypot(gx - SHAFT_POS.x, gz - SHAFT_POS.z) < 4.2) continue;
+    const gy = sampleSurfaceHeight(gx, gz);
+    dummy.position.set(gx, gy, gz);
+    dummy.rotation.set((tRand() - 0.5) * 0.28, tRand() * Math.PI * 2, (tRand() - 0.5) * 0.28);
+    const s = 0.75 + tRand() * 0.85;
+    dummy.scale.set(s, s * (0.8 + tRand() * 0.5), s);
+    dummy.updateMatrix();
+    tuftInst.setMatrixAt(placed++, dummy.matrix);
+  }
+  tuftInst.count = placed;
+  tuftInst.receiveShadow = true;
+  group.add(tuftInst);
+
+  // Scattered small meadow pebbles (1 instanced draw call)
+  const pebGeo = new THREE.DodecahedronGeometry(0.16, 0);
+  const pebCount = 44;
+  const pebInst = new THREE.InstancedMesh(pebGeo, mats.pebbleLight, pebCount);
+  for (let i = 0; i < pebCount; i++) {
+    const px = (tRand() - 0.5) * 30;
+    const pz = (tRand() - 0.5) * 18;
+    const py = sampleSurfaceHeight(px, pz);
+    dummy.position.set(px, py + 0.04, pz);
+    dummy.rotation.set(tRand() * 3, tRand() * 3, tRand() * 3);
+    dummy.scale.set(0.9 + tRand() * 0.9, 0.45 + tRand() * 0.35, 0.8 + tRand() * 0.8);
+    dummy.updateMatrix();
+    pebInst.setMatrixAt(i, dummy.matrix);
+  }
+  pebInst.receiveShadow = true;
+  group.add(pebInst);
+
+  // Bushes, boulders, stumps, and wildflowers
   const bushCoords = [
     [-13.2, -1.6, 1.0], [-11.8, 4.2, 0.85], [-8.8, -6.4, 1.1],
-    [-1.4, -6.4, 0.9], [4.2, -6.6, 1.05], [12.4, -4.6, 0.95],
-    [13.4, 3.8, 0.9], [10.6, 5.4, 0.78], [-6.2, 6.2, 0.82], [2.4, 6.4, 0.76],
+    [-1.4, -6.8, 0.9], [4.2, -6.8, 1.05], [12.4, -4.6, 0.95],
+    [13.4, 3.8, 0.9], [10.6, 5.8, 0.78], [-6.2, 6.6, 0.82], [2.4, 6.8, 0.76],
   ];
   bushCoords.forEach(([bx, bz, sc], idx) => {
     const b = createBush(mats, sc, 40 + idx);
-    b.position.set(bx, 0, bz);
+    b.position.set(bx, sampleSurfaceHeight(bx, bz), bz);
     group.add(b);
   });
 
   const boulderCoords = [
-    [-13.8, 3.6, 0.85], [-9.4, -5.8, 0.65], [3.6, -6.0, 0.72],
-    [13.8, -2.5, 0.92], [11.6, 4.6, 0.62], [-2.2, 5.8, 0.55],
+    [-13.8, 3.6, 0.85], [-9.4, -5.8, 0.65], [3.6, -6.2, 0.72],
+    [13.8, -2.5, 0.92], [11.6, 4.6, 0.62], [-2.2, 6.2, 0.55],
   ];
   boulderCoords.forEach(([rx, rz, sc], idx) => {
     const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(sc, 0), mats.boulder);
     rock.scale.set(1.25, 0.75, 1.05);
-    rock.position.set(rx, sc * 0.34, rz);
+    rock.position.set(rx, sampleSurfaceHeight(rx, rz) + sc * 0.32, rz);
     rock.rotation.set(idx * 0.5, idx * 1.1, idx * 0.3);
     rock.castShadow = true;
     rock.receiveShadow = true;
     group.add(rock);
   });
 
-  // Decorative stumps & wildflower clusters
-  for (const [sx, sz] of [[-12.2, -3.4], [12.8, 1.2], [-7.0, 6.0]]) {
+  for (const [sx, sz] of [[-12.2, -3.4], [12.8, 1.2], [-7.0, 6.4]]) {
     const st = createStump(mats, false);
     st.scale.setScalar(0.75);
-    st.position.set(sx, 0, sz);
+    st.position.set(sx, sampleSurfaceHeight(sx, sz), sz);
     group.add(st);
   }
 
   for (const [fx, fz, sd] of [
     [-6.2, 2.8, 91], [-2.2, 4.8, 92], [3.2, 4.4, 93],
     [8.8, -2.8, 94], [-8.8, -2.2, 95], [11.2, 3.4, 96],
+    [-4.8, -5.6, 97], [4.6, -5.4, 98], [-11.0, 6.2, 99],
   ]) {
     const flowers = createWildflowerPatch(mats, sd);
-    flowers.position.set(fx, 0, fz);
+    flowers.position.set(fx, sampleSurfaceHeight(fx, fz), fz);
     group.add(flowers);
   }
 
-  // Campfire centerpiece
   const campfire = createCampfire(mats);
   group.add(campfire.group);
 

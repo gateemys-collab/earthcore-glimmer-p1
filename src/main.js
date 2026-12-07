@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LAYER_THEMES } from './config.js';
+import { LAYER_THEMES, LAYER_Y } from './config.js';
 import { createMaterialLibrary } from './materials.js';
 import { createCentralShaft } from './models/shaft.js';
 import { createSurfaceEnvironment } from './models/surface.js';
@@ -29,7 +29,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 // ---------- SCENE & SOFT PROCEDURAL PMREM ENVIRONMENT ----------
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(LAYER_THEMES[0].bgHex);
-scene.fog = new THREE.Fog(LAYER_THEMES[0].fogHex, LAYER_THEMES[0].fogNear, LAYER_THEMES[0].fogFar);
+scene.fog = new THREE.FogExp2(LAYER_THEMES[0].fogHex, LAYER_THEMES[0].fogDensity);
 
 function buildSoftEnvMap() {
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -73,12 +73,12 @@ const sunLight = new THREE.DirectionalLight(LAYER_THEMES[0].sunColor, LAYER_THEM
 sunLight.castShadow = true;
 const shadowRes = isMobile ? 1024 : 2048;
 sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-sunLight.shadow.camera.left = -24;
-sunLight.shadow.camera.right = 24;
-sunLight.shadow.camera.top = 17;
-sunLight.shadow.camera.bottom = -17;
+sunLight.shadow.camera.left = -26;
+sunLight.shadow.camera.right = 26;
+sunLight.shadow.camera.top = 18;
+sunLight.shadow.camera.bottom = -18;
 sunLight.shadow.camera.near = 6;
-sunLight.shadow.camera.far = 78;
+sunLight.shadow.camera.far = 88;
 sunLight.shadow.normalBias = 0.032;
 sunLight.shadow.bias = -0.00035;
 scene.add(sunLight);
@@ -115,17 +115,16 @@ const cavernAtmo = createCavernAtmosphere();
 const cavernGroup = new THREE.Group();
 cavernGroup.name = 'Layer_-1F';
 cavernGroup.add(cavernEnv.group, cavernAtmo.group);
-// Cavern builds/residents live at y = -45 inside cavernGroup
-// Note: cavernEnv.group & cavernAtmo.group are already positioned at y = -45,
-// so keep a dedicated cavernContent group at y = -45 for plots & residents
+
 const cavernContent = new THREE.Group();
-cavernContent.position.y = -45;
+cavernContent.position.y = LAYER_Y['-1'];
 cavernGroup.add(cavernContent);
 cavernGroup.visible = false;
 scene.add(cavernGroup);
 
 const shaft = createCentralShaft(mats);
 shaft.cavernBase.visible = false;
+shaft.setTunnelLightsEnabled(false);
 scene.add(shaft.root);
 
 // ---------- CAMERA RIG & LAYER VISIBILITY CULLING ----------
@@ -140,19 +139,22 @@ const cameraRig = createCameraRig({
   hemiLight,
   rimLight,
   onBeforeTransition() {
-    // Keep both layers visible during the 0.7s smooth vertical glide
+    // Keep BOTH layers & illuminated vertical rock shaft visible during entire 1.3s vertical journey
     if (simRef) simRef.selectSlot(null);
     surfaceGroup.visible = true;
     cavernGroup.visible = true;
     shaft.surfaceHead.visible = true;
+    shaft.tunnelGroup.visible = true;
     shaft.cavernBase.visible = true;
+    shaft.setTunnelLightsEnabled(true);
   },
   onAfterTransition(activeLayer) {
-    // Hide inactive floor group after transition completes to maintain locked 60 FPS
+    // Only hide far-away layer after vertical animation finishes completely
     surfaceGroup.visible = activeLayer === 0;
     cavernGroup.visible = activeLayer === -1;
     shaft.surfaceHead.visible = activeLayer === 0;
     shaft.cavernBase.visible = activeLayer === -1;
+    shaft.setTunnelLightsEnabled(activeLayer === -1);
     if (uiRef) uiRef.render();
   },
 });
@@ -208,13 +210,12 @@ function getHitInteractive(clientX, clientY) {
 
 canvas.addEventListener('pointerup', (e) => {
   if (e.button !== 0 && e.pointerType === 'mouse') return;
-  if (cameraRig.controls.lastDragDistance > 8) return;
+  if (cameraRig.controls.lastDragDistance > 8 || cameraRig.isTransitioning) return;
 
   const hit = getHitInteractive(e.clientX, e.clientY);
   if (hit && hit.kind === 'slot') {
     const existing = sim.state.plots[hit.slotId];
     if (existing) {
-      // Immediate tactile manual harvest + open inspect/upgrade bar
       sim.harvestSlot(hit.slotId);
       sim.selectSlot(hit.slotId);
     } else {
@@ -226,9 +227,10 @@ canvas.addEventListener('pointerup', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
-  if (e.pointerType !== 'mouse') return;
+  if (e.pointerType !== 'mouse' || cameraRig.isTransitioning) return;
   const hit = getHitInteractive(e.clientX, e.clientY);
   canvas.style.cursor = hit ? 'pointer' : 'grab';
+  sim.setHoveredSlot(hit && hit.kind === 'slot' ? hit.slotId : null);
 });
 
 window.addEventListener('resize', () => {
@@ -275,6 +277,9 @@ window.__EARTHCORE__ = {
   harvestSlot: (slotId) => sim.harvestSlot(slotId),
   getStats: () => ({
     layer: cameraRig.currentLayer,
+    isTransitioning: cameraRig.isTransitioning,
+    cameraY: Number(cameraRig.camera.position.y.toFixed(2)),
+    targetY: Number(cameraRig.controls.target.y.toFixed(2)),
     surfaceVisible: surfaceGroup.visible,
     cavernVisible: cavernGroup.visible,
     resources: { ...sim.state.resources },
