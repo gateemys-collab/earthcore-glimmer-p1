@@ -1,6 +1,6 @@
 import { BUILD_OPTIONS_BY_LAYER, BUILDINGS, getActiveQuestText, RESOURCE_META } from './config.js';
 
-// Crisp custom linear SVG icons (stroke-width 1.7, zero system emoji)
+// Crisp custom linear SVG icons (explicit width/height for Safari & Chrome reliability)
 export const ICONS = {
   gold: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 7.5v9"/></svg>`,
   wood: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="7" cy="12" rx="3" ry="5"/><path d="M7 7h10c1.66 0 3 2.24 3 5s-1.34 5-3 5H7"/><path d="M11 10.5h5M12 14h4"/></svg>`,
@@ -8,6 +8,7 @@ export const ICONS = {
   sap: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.8c3.6 4.7 6 7.8 6 10.7a6 6 0 1 1-12 0c0-2.9 2.4-6 6-10.7z"/><path d="M9.5 15.2a2.8 2.8 0 0 0 2.8 2.3"/></svg>`,
   surface: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/></svg>`,
   cavern: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 19.5V12a8.5 8.5 0 0 1 17 0v7.5"/><path d="M7.5 19.5V14a4.5 4.5 0 0 1 9 0v5.5"/><path d="M12 3.5v4M9.5 4.5l1 3.5M14.5 4.5l-1 3.5"/></svg>`,
+  shaft: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7l7-3.5L19 7"/><path d="M7 7v13M17 7v13"/><rect x="9" y="11" width="6" height="5" rx="1"/><path d="M12 4v7"/></svg>`,
   lumber_camp: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l16-3.5M6 10.6V19M18 8v11M3 19h18"/><path d="M10 19v-4.5h4V19"/></svg>`,
   curio_shop: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l2-5h12l2 5"/><path d="M4 10a2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0"/><path d="M5.5 12v7.5h13V12M9.5 19.5v-4.5h5v4.5"/></svg>`,
   camp_cabin: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11.5L12 4.5l8.5 7"/><path d="M6 10v9.5h12V10"/><path d="M10 19.5V14h4v5.5"/><path d="M16.5 6.5V4h2v4.2"/></svg>`,
@@ -20,7 +21,7 @@ export const ICONS = {
   reset: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 1 2.2 5.3"/><path d="M4.5 17.5v-5.5H10"/></svg>`,
 };
 
-export function createUI({ sim, cameraRig }) {
+export function createUI({ sim, cameraRig, layerRegistry }) {
   const hudRoot = document.getElementById('hud');
   const resEls = {
     gold: document.getElementById('res-gold'),
@@ -40,33 +41,46 @@ export function createUI({ sim, cameraRig }) {
   const floatLayer = document.getElementById('float-layer');
   const liftDot = document.getElementById('lift-indicator');
   const resetBtn = document.getElementById('reset-btn');
+  const depthButtonsContainer = document.querySelector('.depth-buttons');
 
-  const depthBtns = {
-    0: document.getElementById('depth-0'),
-    '-1': document.getElementById('depth-1'),
-  };
-
-  // Inject static linear SVG icons into buttons & resource bar
+  // Inject static linear SVG icons
   document.querySelectorAll('[data-svg]').forEach((el) => {
     const key = el.getAttribute('data-svg');
     if (ICONS[key]) el.innerHTML = ICONS[key];
   });
 
-  depthBtns[0].addEventListener('click', () => {
-    sim.selectSlot(null);
-    cameraRig.switchLayer(0);
-    syncTheme(0);
-  });
-
-  depthBtns['-1'].addEventListener('click', () => {
-    sim.selectSlot(null);
-    sim.markVisitedCavern();
-    cameraRig.switchLayer(-1);
-    syncTheme(-1);
-  });
+  // Dynamically build the vertical depth ruler buttons from LayerRegistry
+  const depthBtns = new Map();
+  function rebuildDepthRuler() {
+    depthButtonsContainer.innerHTML = '';
+    depthBtns.clear();
+    const layers = layerRegistry.getUnlockedLayers();
+    for (const layer of layers) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'depth-btn';
+      btn.id = `depth-${Math.abs(layer.id)}`;
+      btn.innerHTML = `
+        <span class="depth-svg">${ICONS[layer.icon] || ICONS.cavern}</span>
+        <span class="depth-meta">
+          <strong>${layer.label}</strong>
+          <small>${layer.subtitle}</small>
+        </span>
+      `;
+      btn.addEventListener('click', () => {
+        sim.clearSelection();
+        if (layer.id < 0) sim.markVisitedCavern();
+        cameraRig.switchLayer(layer.id);
+        syncTheme(layer.id);
+      });
+      depthButtonsContainer.appendChild(btn);
+      depthBtns.set(layer.id, btn);
+    }
+  }
+  rebuildDepthRuler();
 
   drawerClose.addEventListener('click', () => {
-    sim.selectSlot(null);
+    sim.clearSelection();
   });
 
   let resetArmed = false;
@@ -88,24 +102,28 @@ export function createUI({ sim, cameraRig }) {
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') sim.selectSlot(null);
-    if (e.key === '1' || e.key === 'ArrowUp') {
-      sim.selectSlot(null);
-      cameraRig.switchLayer(0);
-      syncTheme(0);
-    }
-    if (e.key === '2' || e.key === 'ArrowDown') {
-      sim.selectSlot(null);
-      sim.markVisitedCavern();
-      cameraRig.switchLayer(-1);
-      syncTheme(-1);
+    if (e.key === 'Escape') sim.clearSelection();
+    const unlocked = layerRegistry.getUnlockedLayers();
+    const idx = unlocked.findIndex((l) => l.id === cameraRig.currentLayer);
+    if ((e.key === 'ArrowUp' || e.key === '1') && idx > 0) {
+      const target = e.key === '1' ? unlocked[0] : unlocked[idx - 1];
+      sim.clearSelection();
+      cameraRig.switchLayer(target.id);
+      syncTheme(target.id);
+    } else if ((e.key === 'ArrowDown' || e.key === '2') && idx < unlocked.length - 1) {
+      const target = e.key === '2' ? unlocked[Math.min(1, unlocked.length - 1)] : unlocked[idx + 1];
+      sim.clearSelection();
+      if (target.id < 0) sim.markVisitedCavern();
+      cameraRig.switchLayer(target.id);
+      syncTheme(target.id);
     }
   });
 
-  function syncTheme(layer) {
-    hudRoot.dataset.layer = String(layer);
-    depthBtns[0].classList.toggle('active', layer === 0);
-    depthBtns['-1'].classList.toggle('active', layer === -1);
+  function syncTheme(layerId) {
+    hudRoot.dataset.layer = layerId === 0 ? '0' : '-1';
+    for (const [id, btn] of depthBtns.entries()) {
+      btn.classList.toggle('active', id === layerId);
+    }
   }
 
   function renderCostChips(cost) {
@@ -124,15 +142,8 @@ export function createUI({ sim, cameraRig }) {
   }
 
   function renderDrawer() {
-    const slotId = sim.selectedSlotId;
-    if (!slotId) {
-      drawer.classList.remove('open');
-      questBar.classList.remove('hidden');
-      return;
-    }
-
-    const rec = sim.plotRecords.get(slotId);
-    if (!rec) {
+    const sel = sim.selectedTarget;
+    if (!sel) {
       drawer.classList.remove('open');
       questBar.classList.remove('hidden');
       return;
@@ -141,9 +152,52 @@ export function createUI({ sim, cameraRig }) {
     questBar.classList.add('hidden');
     drawer.classList.add('open');
 
+    // Central Vertical Shaft Upgrade Card!
+    if (sel.kind === 'shaft') {
+      const cfg = sim.getShaftConfig();
+      const canUp = cfg.nextCost ? sim.canAfford(cfg.nextCost) : false;
+
+      drawerTitle.textContent = `中央竖井 · Lv.${cfg.level} ${cfg.name}`;
+      drawerSub.textContent = `电梯速度 ×${cfg.speedMult.toFixed(2)} · 结算收益 ×${cfg.valueMult.toFixed(1)} · 载客 ${cfg.maxPassengers} 名`;
+
+      const actionHtml = cfg.nextCost
+        ? `<button class="act-btn ${canUp ? 'primary' : 'disabled'}" id="act-shaft-upgrade">
+            <span class="svg-sm">${ICONS.upgrade}</span>
+            <span>升级至 Lv.${cfg.level + 1}</span>
+            <span class="inline-costs">${renderCostChips(cfg.nextCost)}</span>
+          </button>`
+        : `<span class="act-btn disabled">已达当前最高阶</span>`;
+
+      drawerBody.innerHTML = `<div class="inspect-row">
+        <div class="inspect-info">
+          <span class="build-icon lg">${ICONS.shaft}</span>
+          <p class="build-desc">${cfg.nextPreview}</p>
+        </div>
+        <div class="inspect-actions">
+          ${actionHtml}
+        </div>
+      </div>`;
+
+      const btn = document.getElementById('act-shaft-upgrade');
+      if (btn) {
+        btn.addEventListener('click', () => {
+          sim.upgradeShaft(cameraRig.currentLayer);
+        });
+      }
+      return;
+    }
+
+    // Slot build / inspect card
+    const slotId = sel.slotId;
+    const rec = sim.plotRecords.get(slotId);
+    if (!rec) {
+      drawer.classList.remove('open');
+      questBar.classList.remove('hidden');
+      return;
+    }
+
     const built = sim.state.plots[slotId];
     if (!built) {
-      // Empty plot -> Build options for this layer
       const layer = rec.def.layer;
       drawerTitle.textContent = layer === 0 ? '林间空地 · 建造设施' : '洞窟基座 · 建造设施';
       drawerSub.textContent = layer === 0 ? '选择要兴建的 0F 地表建筑' : '选择要兴建的 -1F 洞窟设施';
@@ -176,12 +230,11 @@ export function createUI({ sim, cameraRig }) {
         btn.addEventListener('click', () => {
           const typeId = btn.getAttribute('data-build');
           if (sim.buildOnSlot(slotId, typeId)) {
-            sim.selectSlot(null);
+            sim.clearSelection();
           }
         });
       });
     } else {
-      // Built building -> Compact inspection, manual harvest & upgrade
       const def = BUILDINGS[built.type];
       const level = built.level || 1;
       const upgradeCost = sim.getUpgradeCost(built.type, level);
@@ -217,18 +270,13 @@ export function createUI({ sim, cameraRig }) {
       </div>`;
 
       const hBtn = document.getElementById('act-harvest');
-      if (hBtn) {
-        hBtn.addEventListener('click', () => sim.harvestSlot(slotId));
-      }
+      if (hBtn) hBtn.addEventListener('click', () => sim.harvestSlot(slotId));
       const uBtn = document.getElementById('act-upgrade');
-      if (uBtn) {
-        uBtn.addEventListener('click', () => sim.upgradeSlot(slotId));
-      }
+      if (uBtn) uBtn.addEventListener('click', () => sim.upgradeSlot(slotId));
     }
   }
 
   function render() {
-    // Update resources with crisp pulse on increment
     for (const key of Object.keys(resEls)) {
       const val = Math.floor(sim.state.resources[key] || 0);
       const el = resEls[key];
@@ -243,17 +291,13 @@ export function createUI({ sim, cameraRig }) {
       }
     }
 
-    // Update guided single-line quest text
     questText.textContent = getActiveQuestText(sim.state, cameraRig.currentLayer);
-
-    // Sync active theme & drawer
     syncTheme(cameraRig.currentLayer);
     renderDrawer();
   }
 
   function updateLiftIndicator(normDepth) {
     if (!liftDot) return;
-    // Map [0..1] to top 16% -> 84% of the depth ruler hairline track
     const pct = 16 + normDepth * 68;
     liftDot.style.top = `${pct.toFixed(1)}%`;
   }
@@ -266,13 +310,14 @@ export function createUI({ sim, cameraRig }) {
     el.style.top = `${screenY}px`;
     el.style.color = color;
     floatLayer.appendChild(el);
-    setTimeout(() => el.remove(), 1150);
+    setTimeout(() => el.remove(), 1250);
   }
 
   render();
 
   return {
     render,
+    rebuildDepthRuler,
     syncTheme,
     updateLiftIndicator,
     spawnFloatingPop,

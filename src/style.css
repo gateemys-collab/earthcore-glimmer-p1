@@ -622,6 +622,11 @@ body {
   border-color: transparent;
 }
 
+.act-btn.primary .cost-chip.ok {
+  color: var(--active-ink);
+  opacity: 0.94;
+}
+
 .act-btn.secondary {
   background: var(--chip-bg);
   color: var(--ink-primary);

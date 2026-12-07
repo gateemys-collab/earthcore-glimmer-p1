@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { LAYER_THEMES, LAYER_Y } from './config.js';
+import { LAYER_THEMES } from './config.js';
 import { createMaterialLibrary } from './materials.js';
+import { createLayerRegistry } from './layers/registry.js';
+import { layer0SurfacePlugin } from './layers/layer0_surface.js';
+import { layer1RootsPlugin } from './layers/layer1_roots.js';
 import { createCentralShaft } from './models/shaft.js';
-import { createSurfaceEnvironment } from './models/surface.js';
-import { createCavernEnvironment } from './models/cavern.js';
-import { createCavernAtmosphere, createSkyDome, createSurfaceAtmosphere } from './models/atmosphere.js';
+import { createSkyDome } from './models/atmosphere.js';
 import { createCameraRig } from './camera.js';
 import { createSimulation } from './simulation.js';
 import { createUI } from './ui.js';
@@ -84,7 +85,6 @@ sunLight.shadow.bias = -0.00035;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
-// High-contrast Ghibli HemisphereLight injecting cool sky-cyan / warm grass-olive into shadows
 const hemiLight = new THREE.HemisphereLight(
   LAYER_THEMES[0].hemiSky,
   LAYER_THEMES[0].hemiGround,
@@ -92,38 +92,23 @@ const hemiLight = new THREE.HemisphereLight(
 );
 scene.add(hemiLight);
 
-// Soft cool rim fill light to guarantee zero dead-black shadow faces
 const rimLight = new THREE.DirectionalLight(LAYER_THEMES[0].rimColor, LAYER_THEMES[0].rimIntensity);
 rimLight.position.set(-18, 14, -16);
 scene.add(rimLight);
 
-// ---------- SKY DOME, MATERIALS, LAYER GROUPS & MODELS ----------
+// ---------- SKY DOME, MATERIALS, LAYER PLUGIN REGISTRY & CENTRAL SHAFT ----------
 const skyDome = createSkyDome();
 scene.add(skyDome.mesh);
 
 const mats = createMaterialLibrary();
 
-const surfaceEnv = createSurfaceEnvironment(mats);
-const surfaceAtmo = createSurfaceAtmosphere();
-const surfaceGroup = new THREE.Group();
-surfaceGroup.name = 'Layer_0F';
-surfaceGroup.add(surfaceEnv.group, surfaceAtmo.group);
-scene.add(surfaceGroup);
+const layerRegistry = createLayerRegistry({ scene, mats });
+layerRegistry.register(layer0SurfacePlugin);
+layerRegistry.register(layer1RootsPlugin);
+layerRegistry.setOnlyVisible(0);
 
-const cavernEnv = createCavernEnvironment(mats);
-const cavernAtmo = createCavernAtmosphere();
-const cavernGroup = new THREE.Group();
-cavernGroup.name = 'Layer_-1F';
-cavernGroup.add(cavernEnv.group, cavernAtmo.group);
-
-const cavernContent = new THREE.Group();
-cavernContent.position.y = LAYER_Y['-1'];
-cavernGroup.add(cavernContent);
-cavernGroup.visible = false;
-scene.add(cavernGroup);
-
-const shaft = createCentralShaft(mats);
-shaft.cavernBase.visible = false;
+const shaft = createCentralShaft(mats, layerRegistry);
+shaft.setVisibleLandings((id) => id === 0);
 shaft.setTunnelLightsEnabled(false);
 scene.add(shaft.root);
 
@@ -138,23 +123,18 @@ const cameraRig = createCameraRig({
   sunLight,
   hemiLight,
   rimLight,
-  onBeforeTransition() {
-    // Keep BOTH layers & illuminated vertical rock shaft visible during entire 1.3s vertical journey
-    if (simRef) simRef.selectSlot(null);
-    surfaceGroup.visible = true;
-    cavernGroup.visible = true;
-    shaft.surfaceHead.visible = true;
+  layerRegistry,
+  onBeforeTransition(targetLayerId, fromLayerId) {
+    if (simRef) simRef.clearSelection();
+    layerRegistry.setVisibleBetween(fromLayerId, targetLayerId);
+    shaft.setVisibleLandings((id) => id <= Math.max(fromLayerId, targetLayerId) && id >= Math.min(fromLayerId, targetLayerId));
     shaft.tunnelGroup.visible = true;
-    shaft.cavernBase.visible = true;
     shaft.setTunnelLightsEnabled(true);
   },
-  onAfterTransition(activeLayer) {
-    // Only hide far-away layer after vertical animation finishes completely
-    surfaceGroup.visible = activeLayer === 0;
-    cavernGroup.visible = activeLayer === -1;
-    shaft.surfaceHead.visible = activeLayer === 0;
-    shaft.cavernBase.visible = activeLayer === -1;
-    shaft.setTunnelLightsEnabled(activeLayer === -1);
+  onAfterTransition(activeLayerId) {
+    layerRegistry.setOnlyVisible(activeLayerId);
+    shaft.setVisibleLandings((id) => id === activeLayerId);
+    shaft.setTunnelLightsEnabled(activeLayerId < 0);
     if (uiRef) uiRef.render();
   },
 });
@@ -172,14 +152,13 @@ function projectWorldToScreen(worldPos) {
 
 const sim = createSimulation({
   mats,
-  surfaceGroup,
-  cavernGroup: cavernContent,
+  layerRegistry,
   shaft,
   onStateChange() {
     if (uiRef) uiRef.render();
   },
-  onFloatingText(worldPos, text, color, layer) {
-    if (!uiRef || cameraRig.currentLayer !== layer) return;
+  onFloatingText(worldPos, text, color, layerId) {
+    if (!uiRef || cameraRig.currentLayer !== layerId) return;
     const pt = projectWorldToScreen(worldPos);
     if (pt.visible) {
       uiRef.spawnFloatingPop(pt.x, pt.y, text, color);
@@ -188,9 +167,9 @@ const sim = createSimulation({
 });
 simRef = sim;
 
-uiRef = createUI({ sim, cameraRig });
+uiRef = createUI({ sim, cameraRig, layerRegistry });
 
-// ---------- RAYCASTING (CLICK PLOTS / BUILDINGS WITHOUT CONFLICTING WITH DRAG) ----------
+// ---------- RAYCASTING (PLOTS, BUILDINGS, CENTRAL SHAFT & CRITTERS) ----------
 const raycaster = new THREE.Raycaster();
 const pointerNDC = new THREE.Vector2();
 
@@ -213,7 +192,12 @@ canvas.addEventListener('pointerup', (e) => {
   if (cameraRig.controls.lastDragDistance > 8 || cameraRig.isTransitioning) return;
 
   const hit = getHitInteractive(e.clientX, e.clientY);
-  if (hit && hit.kind === 'slot') {
+  if (!hit) {
+    sim.clearSelection();
+    return;
+  }
+
+  if (hit.kind === 'slot') {
     const existing = sim.state.plots[hit.slotId];
     if (existing) {
       sim.harvestSlot(hit.slotId);
@@ -221,8 +205,10 @@ canvas.addEventListener('pointerup', (e) => {
     } else {
       sim.selectSlot(hit.slotId);
     }
-  } else {
-    sim.selectSlot(null);
+  } else if (hit.kind === 'shaft') {
+    sim.selectShaft();
+  } else if (hit.kind === 'critter') {
+    sim.boopCritter(hit.critterId);
   }
 });
 
@@ -249,39 +235,37 @@ function animate() {
 
   cameraRig.update(dt);
   sim.update(elapsed, dt);
-
-  if (surfaceGroup.visible) {
-    surfaceEnv.update(elapsed, dt);
-    surfaceAtmo.update(elapsed, dt);
-  }
-  if (cavernGroup.visible) {
-    cavernEnv.update(elapsed, dt);
-    cavernAtmo.update(elapsed, dt);
-  }
+  layerRegistry.updateVisible(elapsed, dt);
 
   uiRef.updateLiftIndicator(sim.elevatorNormDepth);
   renderer.render(scene, cameraRig.camera);
 }
 animate();
 
-// Diagnostic & QA hook for browser visual verification
+// Diagnostic & QA hook
 window.__EARTHCORE__ = {
-  switchLayer: (layer, instant = false) => {
-    if (layer === -1) sim.markVisitedCavern();
-    cameraRig.switchLayer(layer, instant);
-    uiRef.syncTheme(layer);
+  switchLayer: (layerId, instant = false) => {
+    if (layerId < 0) sim.markVisitedCavern();
+    cameraRig.switchLayer(layerId, instant);
+    uiRef.syncTheme(layerId);
     uiRef.render();
   },
   selectSlot: (slotId) => sim.selectSlot(slotId),
+  selectShaft: () => sim.selectShaft(),
+  upgradeShaft: () => sim.upgradeShaft(cameraRig.currentLayer),
   buildOnSlot: (slotId, type) => sim.buildOnSlot(slotId, type),
   harvestSlot: (slotId) => sim.harvestSlot(slotId),
+  boopCritter: (critterId) => sim.boopCritter(critterId),
   getStats: () => ({
     layer: cameraRig.currentLayer,
     isTransitioning: cameraRig.isTransitioning,
     cameraY: Number(cameraRig.camera.position.y.toFixed(2)),
     targetY: Number(cameraRig.controls.target.y.toFixed(2)),
-    surfaceVisible: surfaceGroup.visible,
-    cavernVisible: cavernGroup.visible,
+    shaftLevel: sim.state.shaftLevel,
+    riderCount: sim.riderCount,
+    surfaceVisible: layerRegistry.getLayer(0).rootGroup.visible,
+    cavernVisible: layerRegistry.getLayer(-1).rootGroup.visible,
+    unlockedLayers: layerRegistry.getUnlockedLayers().map((l) => l.id),
     resources: { ...sim.state.resources },
     builtCount: Object.keys(sim.state.plots).length,
     drawCalls: renderer.info.render.calls,

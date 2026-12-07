@@ -223,6 +223,111 @@ export function createShroomkin(mats, variant = 0) {
 }
 
 /**
+ * 0F Guest: Visiting Surface Traveler (地表小旅人)
+ * Adorable chibi explorer with cozy beret cap, wooden rucksack + rolled sleeping mat,
+ * scarf, and hiking staff strolling in to browse the Curio Shop & campfire.
+ */
+export function createSurfaceTraveler(mats, variant = 0) {
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  const coatMat = variant % 2 === 0 ? mats.tunicSage : mats.tunicTeal;
+  const beretMat = variant % 2 === 0 ? mats.roofTerracotta : mats.tunicOchre;
+
+  // Cozy traveler cloak torso
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 0.48, 8), coatMat);
+  torso.position.y = 0.36;
+  bodyPivot.add(torso);
+
+  // Warm scarf around neck
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.055, 6, 10), mats.strawHat);
+  scarf.rotation.x = Math.PI / 2;
+  scarf.position.y = 0.58;
+  bodyPivot.add(scarf);
+
+  // Cute round head
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 9), mats.skinCream);
+  head.position.y = 0.78;
+  bodyPivot.add(head);
+
+  for (const sx of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), mats.eyeDark);
+    eye.position.set(sx * 0.1, 0.8, 0.25);
+    bodyPivot.add(eye);
+
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 6), mats.cheekBlush);
+    cheek.scale.set(1.2, 0.75, 0.5);
+    cheek.position.set(sx * 0.16, 0.74, 0.23);
+    bodyPivot.add(cheek);
+  }
+
+  // Jaunty explorer beret cap
+  const beret = new THREE.Mesh(new THREE.SphereGeometry(0.32, 9, 7, 0, Math.PI * 2, 0, Math.PI * 0.55), beretMat);
+  beret.scale.set(1.06, 0.62, 1.06);
+  beret.position.set(0.03, 0.96, -0.02);
+  beret.rotation.z = -0.18;
+  bodyPivot.add(beret);
+
+  const pom = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), mats.woodPale);
+  pom.position.set(0.08, 1.13, -0.02);
+  bodyPivot.add(pom);
+
+  // Wooden travel backpack with rolled cloth sleeping mat on top!
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.22), mats.woodWarm);
+  pack.position.set(0, 0.44, -0.32);
+  bodyPivot.add(pack);
+
+  const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.4, 7), mats.plasterWarm);
+  bedroll.rotation.z = Math.PI / 2;
+  bedroll.position.set(0, 0.65, -0.32);
+  bodyPivot.add(bedroll);
+
+  // Arms & hiking staff in right hand
+  const armL = new THREE.Group();
+  armL.position.set(-0.27, 0.5, 0);
+  const armLMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.16, 4, 6), coatMat);
+  armLMesh.position.y = -0.11;
+  armL.add(armLMesh);
+  bodyPivot.add(armL);
+
+  const armR = new THREE.Group();
+  armR.position.set(0.27, 0.5, 0);
+  armR.add(armLMesh.clone());
+  const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.95, 5), mats.woodDark);
+  staff.position.set(0.04, -0.1, 0.14);
+  staff.rotation.x = 0.22;
+  armR.add(staff);
+  bodyPivot.add(armR);
+
+  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.12, 4, 6), mats.woodDark);
+  legL.position.set(-0.12, 0.13, 0);
+  bodyPivot.add(legL);
+
+  const legR = legL.clone();
+  legR.position.x = 0.12;
+  bodyPivot.add(legR);
+
+  // Purchased glowing souvenir jar (visible after shopping at Curio Shop!)
+  const carryBundle = createCarryBundle(mats, variant % 2 === 0 ? 'mushroom' : 'sap');
+  carryBundle.scale.setScalar(0.82);
+  carryBundle.position.set(0, 1.32, 0.05);
+  bodyPivot.add(carryBundle);
+
+  root.userData.rig = {
+    bodyPivot,
+    armL,
+    armR,
+    legL,
+    legR,
+    carryBundle,
+    kind: 'traveler',
+  };
+
+  return enableShadows(root);
+}
+
+/**
  * Updates resident procedural animation:
  * - walking: jaunty side-to-side waddle + bouncy vertical hop
  * - carrying: raises both arms overhead holding goods
