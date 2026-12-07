@@ -368,3 +368,76 @@ export function createWaterRippleTexture() {
   return tex;
 }
 
+/**
+ * Hand-painted Studio Ghibli watercolor earth & stone strata texture (neutral warm-grey base
+ * designed to multiply seamlessly with vertexColors across -1F loam, -2F moss, and -3F river slate!).
+ */
+export function createPainterlyStrataTexture() {
+  const size = 256;
+  const c = makeCanvas(size, size);
+  const ctx = c.getContext('2d');
+  const rand = seededRand(8421);
+
+  ctx.fillStyle = '#e8e5df';
+  ctx.fillRect(0, 0, size, size);
+
+  // Soft wavy geological sedimentation brushstrokes (wrap horizontally & vertically)
+  for (let i = 0; i < 36; i++) {
+    const y0 = rand() * size;
+    const amp = 4 + rand() * 8;
+    const h = 6 + rand() * 14;
+    const light = rand() > 0.48;
+    ctx.fillStyle = light ? 'rgba(255,252,244,0.16)' : 'rgba(65,58,52,0.14)';
+    ctx.beginPath();
+    ctx.moveTo(0, y0);
+    for (let x = 0; x <= size; x += 16) {
+      ctx.lineTo(x, y0 + Math.sin((x / size) * Math.PI * 2 + i) * amp);
+    }
+    for (let x = size; x >= 0; x -= 16) {
+      ctx.lineTo(x, y0 + h + Math.sin((x / size) * Math.PI * 2 + i + 0.4) * amp);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Soft rounded storybook pebbles, mineral flecks & tiny organic root strokes
+  for (let i = 0; i < 95; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const rx = 3 + rand() * 9;
+    const ry = 2 + rand() * 5.5;
+    const rot = (rand() - 0.5) * 0.7;
+    const shade = rand() > 0.55 ? 'rgba(255,250,236,0.16)' : 'rgba(54,48,44,0.16)';
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        ctx.save();
+        ctx.translate(x + ox, y + oy);
+        ctx.rotate(rot);
+        ctx.fillStyle = shade;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  // Delicate curved fine rootlets / mineral veins
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 24; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const dx = (rand() - 0.5) * 38;
+    const dy = 14 + rand() * 26;
+    ctx.strokeStyle = rand() > 0.5 ? 'rgba(68,54,40,0.14)' : 'rgba(255,246,220,0.12)';
+    ctx.lineWidth = 1.2 + rand() * 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + dx * 0.6, y + dy * 0.4, x + dx, y + dy);
+    ctx.stroke();
+  }
+
+  return toTexture(c, 1, 1, true);
+}
+
+

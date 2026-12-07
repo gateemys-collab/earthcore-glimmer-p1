@@ -10,12 +10,15 @@ import {
   FIELD_MIN_Y,
   FIELD_NX,
   FIELD_NY,
+  MAGIC_SPELLS,
   STRATA_LAYERS,
   getLayerIdAtY,
 } from '../config.js';
-import { createSoftGlowTexture } from '../textures.js';
-import { createMossHollow, createMushroomBed, createRootCollector } from './cavern.js';
-import { createCrystalVeinMine, createSunMotherTree, createWaterwheelPump } from './diorama.js';
+import { createPainterlyStrataTexture, createSoftGlowTexture } from '../textures.js';
+import { createRichFacility3D } from './buildings_rich.js';
+import { createMushroomBed } from './cavern.js';
+import { createSunMotherTree } from './diorama.js';
+import { createEnchantedGrove3D, createWandSparklePool } from './magic_biomes.js';
 import { createCrystalCluster } from './river_cavern.js';
 import { createCampfire, createCurioShop } from './surface.js';
 
@@ -42,25 +45,25 @@ function setShadows(obj, cast = true, receive = true) {
 // Strictly ZERO purple, magenta, fluorescent pink, or cyber-neon!
 function sampleStrataColor(y, outColor, darken = 1.0) {
   if (y > -1.4) {
-    outColor.setHex(0x7c5a41); // Topsoil under grass
+    outColor.setHex(0x886448); // Topsoil under grass
   } else if (y >= -7.6) {
     // -1F Warm Root & Amber Loam
     const t = THREE.MathUtils.clamp((-1.4 - y) / 6.2, 0, 1);
-    outColor.setHex(0x78563d).lerp(new THREE.Color(0x5c4433), t);
+    outColor.setHex(0x825e43).lerp(new THREE.Color(0x634a38), t);
   } else if (y > -9.8) {
-    // Bedrock Divider 1 (-1F <-> -2F): Darker mossy slate rock stratum
-    outColor.setHex(0x303c38);
+    // Bedrock Divider 1 (-1F <-> -2F): Mossy slate rock shelf
+    outColor.setHex(0x34433e);
   } else if (y >= -16.0) {
     // -2F Moss & Bioluminescent Mushroom Cavern
     const t = THREE.MathUtils.clamp((-9.8 - y) / 6.2, 0, 1);
-    outColor.setHex(0x3d5448).lerp(new THREE.Color(0x2d4844), t);
+    outColor.setHex(0x425e4f).lerp(new THREE.Color(0x304f4a), t);
   } else if (y > -18.2) {
     // Bedrock Divider 2 (-2F <-> -3F): Deep crystalline blue-slate divider
-    outColor.setHex(0x1c313b);
+    outColor.setHex(0x1f3641);
   } else {
     // -3F Subterranean Cerulean River & Crystal Grotto
     const t = THREE.MathUtils.clamp((-18.2 - y) / 7.5, 0, 1);
-    outColor.setHex(0x22414e).lerp(new THREE.Color(0x162d38), t);
+    outColor.setHex(0x264957).lerp(new THREE.Color(0x193441), t);
   }
   if (darken !== 1.0) outColor.multiplyScalar(darken);
   return outColor;
@@ -84,37 +87,6 @@ const MS_SEGMENTS = [
   [[2, 3]],
   [],
 ];
-
-function createFacility3D(type, mats) {
-  let m;
-  switch (type) {
-    case 'sap_tap':
-      m = createRootCollector(mats);
-      m.scale.setScalar(0.84);
-      break;
-    case 'mushroom_bed':
-      m = createMushroomBed(mats);
-      m.scale.setScalar(0.84);
-      break;
-    case 'moss_hollow':
-    case 'snail_sanctuary':
-      m = createMossHollow(mats);
-      m.scale.setScalar(0.76);
-      break;
-    case 'crystal_rig':
-      m = createCrystalVeinMine(mats);
-      m.scale.setScalar(0.82);
-      break;
-    case 'waterwheel_pump':
-      m = createWaterwheelPump(mats);
-      m.scale.setScalar(0.84);
-      break;
-    default:
-      m = createMushroomBed(mats);
-      m.scale.setScalar(0.82);
-  }
-  return m;
-}
 
 /**
  * Dreamy Layered Organic 3D World!
@@ -266,6 +238,18 @@ export function createOrganicEarthWorld(mats) {
     return curY;
   }
 
+  function findCaveCeilingY(x, y) {
+    if (!isPointOpen(x, y)) return null;
+    const startLayer = getLayerIdAtY(y);
+    const maxLayerY = STRATA_LAYERS[startLayer] ? STRATA_LAYERS[startLayer].yTop + 0.1 : -1.0;
+    let curY = y;
+    while (curY < maxLayerY) {
+      if (sampleField(x, curY + 0.2) > 0.02) return curY;
+      curY += 0.2;
+    }
+    return curY;
+  }
+
   function getCarvedPercent() {
     let open = 0;
     const total = (FIELD_NX - 2) * (FIELD_NY - 4);
@@ -328,14 +312,53 @@ export function createOrganicEarthWorld(mats) {
   meadowMesh.receiveShadow = true;
   surfaceGroup.add(meadowMesh);
 
-  // Soft undulating organic grass turf overhang along the front cutaway line
+  // Soft undulating organic grass turf overhang + Ghibli wildflowers along the front meadow rim!
   const turfRand = seeded(19);
+  const surfFlowerMats = [mats.flowerCream, mats.flowerGold, mats.flowerCoral];
   for (let x = -46; x <= 46; x += 2.6) {
     if (Math.abs(x) < 2.2) continue;
     const tuft = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 1), mats.dioramaGrass);
     tuft.scale.set(1.25, 0.32 + turfRand() * 0.14, 0.72);
     tuft.position.set(x, -0.08, 0.22);
     surfaceGroup.add(setShadows(tuft, false, true));
+
+    // Tiny sunlit meadow daisies & buttercups!
+    if (Math.abs(x) < 26) {
+      for (let f = 0; f < 2; f++) {
+        const fl = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11 + turfRand() * 0.05, 6, 5),
+          surfFlowerMats[Math.floor(turfRand() * 3)]
+        );
+        fl.scale.set(1.2, 0.55, 1.2);
+        fl.position.set(x + (turfRand() - 0.5) * 1.8, 0.16 + turfRand() * 0.08, -0.4 - turfRand() * 3.0);
+        surfaceGroup.add(fl);
+      }
+    }
+  }
+
+  // Cozy wooden garden fence & warm lantern posts framing the 0F camp path!
+  for (const fx of [-13.5, -11.8, -5.4, -3.7, 12.2, 13.9, 15.6]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.72, 5), mats.woodWarm);
+    post.position.set(fx, 0.36, -0.8);
+    surfaceGroup.add(setShadows(post, true, true));
+  }
+  for (const [rx, w] of [[-12.65, 1.9], [-4.55, 1.9], [13.9, 3.6]]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, 0.07), mats.woodPale);
+    rail.position.set(rx, 0.52, -0.8);
+    surfaceGroup.add(rail);
+  }
+  for (const lx of [-3.1, 3.1]) {
+    const lPost = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 1.35, 6), mats.woodDark);
+    lPost.position.set(lx, 0.68, -0.5);
+    const lBulb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 7, 7), mats.lanternGlow);
+    lBulb.position.set(lx, 1.4, -0.5);
+    surfaceGroup.add(lPost, lBulb);
+  }
+  for (let px = -7.5; px <= 7.5; px += 1.45) {
+    if (Math.abs(px) < 1.8) continue;
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.06, 7), mats.cobbleWarm);
+    st.position.set(px, 0.03, -1.4 + Math.sin(px * 0.7) * 0.25);
+    surfaceGroup.add(st);
   }
 
   // Rolling woodland pines & broadleaf trees spanning edge-to-edge
@@ -484,21 +507,25 @@ export function createOrganicEarthWorld(mats) {
   root.add(surfaceGroup);
 
   // =========================================================================
-  // 2. RECESSED BACK WALL + FULL-SCREEN EARTH SKIRT WINGS
+  // 2. HAND-PAINTED TEXTURED BACK WALL + FULL-SCREEN EARTH SKIRT WINGS
   // =========================================================================
+  const strataTex = createPainterlyStrataTexture();
+
   const backW = 72;
   const backH = 34;
-  const backGeo = new THREE.PlaneGeometry(backW, backH, 48, 30);
+  const backGeo = new THREE.PlaneGeometry(backW, backH, 52, 34);
   const bPos = backGeo.attributes.position;
+  const bUv = backGeo.attributes.uv;
   const bCols = new Float32Array(bPos.count * 3);
   const tmpC = new THREE.Color();
   for (let i = 0; i < bPos.count; i++) {
     const x = bPos.getX(i);
     const y = bPos.getY(i) - backH * 0.5 + 0.4;
     bPos.setY(i, y);
-    const zUndul = -CAVE_DEPTH + Math.sin(x * 0.35 + y * 0.3) * 0.45 + Math.cos(x * 0.75 - y * 0.65) * 0.22;
+    const zUndul = -CAVE_DEPTH + Math.sin(x * 0.35 + y * 0.3) * 0.48 + Math.cos(x * 0.72 - y * 0.62) * 0.24;
     bPos.setZ(i, zUndul);
-    sampleStrataColor(y, tmpC, 0.58);
+    bUv.setXY(i, x * 0.11, y * 0.11);
+    sampleStrataColor(y, tmpC, 0.62);
     bCols[i * 3] = tmpC.r;
     bCols[i * 3 + 1] = tmpC.g;
     bCols[i * 3 + 2] = tmpC.b;
@@ -507,7 +534,13 @@ export function createOrganicEarthWorld(mats) {
   backGeo.computeVertexNormals();
   const backWallMesh = new THREE.Mesh(
     backGeo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0.0, flatShading: true })
+    new THREE.MeshStandardMaterial({
+      map: strataTex,
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.0,
+      flatShading: false,
+    })
   );
   backWallMesh.receiveShadow = true;
   root.add(backWallMesh);
@@ -515,9 +548,12 @@ export function createOrganicEarthWorld(mats) {
   function createStratifiedWing(w, h, cx, cy, zFront) {
     const g = new THREE.PlaneGeometry(w, h, 8, 28);
     const p = g.attributes.position;
+    const uv = g.attributes.uv;
     const cols = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
+      const wx = p.getX(i) + cx;
       const wy = p.getY(i) + cy;
+      uv.setXY(i, wx * 0.11, wy * 0.11);
       sampleStrataColor(wy, tmpC, 1.0);
       cols[i * 3] = tmpC.r;
       cols[i * 3 + 1] = tmpC.g;
@@ -526,7 +562,13 @@ export function createOrganicEarthWorld(mats) {
     g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     const m = new THREE.Mesh(
       g,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.0, flatShading: true })
+      new THREE.MeshStandardMaterial({
+        map: strataTex,
+        vertexColors: true,
+        roughness: 0.94,
+        metalness: 0.0,
+        flatShading: false,
+      })
     );
     m.position.set(cx, cy, zFront);
     return m;
@@ -539,18 +581,31 @@ export function createOrganicEarthWorld(mats) {
   );
 
   // =========================================================================
-  // 3. REAL-TIME ORGANIC SCULPTED EARTH MESHES (FRONT CLAY + EXTRUDED 3D RIM)
+  // 3. REAL-TIME ORGANIC SCULPTED EARTH MESHES (PAINTERLY CLAY + 3D RIM)
   // =========================================================================
   const frontMesh = new THREE.Mesh(
     new THREE.BufferGeometry(),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0, flatShading: true })
+    new THREE.MeshStandardMaterial({
+      map: strataTex,
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.0,
+      flatShading: false,
+    })
   );
   frontMesh.receiveShadow = true;
   root.add(frontMesh);
 
   const rimMesh = new THREE.Mesh(
     new THREE.BufferGeometry(),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.91, metalness: 0.0, flatShading: true, side: THREE.DoubleSide })
+    new THREE.MeshStandardMaterial({
+      map: strataTex,
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.0,
+      flatShading: true,
+      side: THREE.DoubleSide,
+    })
   );
   rimMesh.castShadow = true;
   rimMesh.receiveShadow = true;
@@ -575,21 +630,41 @@ export function createOrganicEarthWorld(mats) {
   function rebuildSculptedMeshes() {
     const fPos = [];
     const fCol = [];
+    const fUv = [];
+    const fNorm = [];
     const rPos = [];
     const rCol = [];
+    const rUv = [];
     const cTmp = new THREE.Color();
+
+    function evalBevelZ(x, y, val) {
+      const bevel = THREE.MathUtils.clamp(val / 0.85, 0, 1);
+      const smoothB = bevel * bevel * (3 - 2 * bevel);
+      const isDiv = getLayerIdAtY(y) < 0;
+      return 0.18 + smoothB * (isDiv ? 0.54 : 0.44);
+    }
 
     function pushFrontVert(x, y, val) {
       const bevel = THREE.MathUtils.clamp(val / 0.85, 0, 1);
       const smoothB = bevel * bevel * (3 - 2 * bevel);
-      const isDiv = getLayerIdAtY(y) < 0;
-      // Bedrock dividers subtly protrude slightly forward like hard natural stone shelves!
-      const z = 0.18 + smoothB * (isDiv ? 0.54 : 0.44);
+      const z = evalBevelZ(x, y, val);
       fPos.push(x, y, z);
+      fUv.push(x * 0.11, y * 0.11);
 
-      const ao = 0.78 + smoothB * 0.22;
+      // Analytical continuous SDF surface normal -> 100% eliminates blocky grid facets!
+      const eps = 0.42;
+      const zL = evalBevelZ(x - eps, y, sampleField(x - eps, y));
+      const zR = evalBevelZ(x + eps, y, sampleField(x + eps, y));
+      const zD = evalBevelZ(x, y - eps, sampleField(x, y - eps));
+      const zU = evalBevelZ(x, y + eps, sampleField(x, y + eps));
+      const dzdx = (zR - zL) / (2 * eps);
+      const dzdy = (zU - zD) / (2 * eps);
+      const invLen = 1 / Math.hypot(dzdx, dzdy, 1);
+      fNorm.push(-dzdx * invLen, -dzdy * invLen, invLen);
+
+      const ao = 0.8 + smoothB * 0.2;
       sampleStrataColor(y, cTmp, ao);
-      const mot = 0.96 + 0.08 * Math.sin(x * 1.4 + y * 1.1);
+      const mot = 0.97 + 0.06 * Math.sin(x * 1.1 + y * 0.9);
       fCol.push(Math.min(1, cTmp.r * mot), Math.min(1, cTmp.g * mot), Math.min(1, cTmp.b * mot));
     }
 
@@ -669,10 +744,10 @@ export function createOrganicEarthWorld(mats) {
           const isFloor = pB[0] < pA[0];
           const isCeiling = pB[0] > pA[0];
 
-          if (isFloor && midY > -8.5) cTmp.setHex(0x6d573e); // -1F warm earth floor
-          else if (isFloor && midY > -17.0) cTmp.setHex(0x4c825e); // -2F lush moss floor
-          else if (isFloor) cTmp.setHex(0x255e6b); // -3F wet river slate floor
-          else sampleStrataColor(midY, cTmp, 0.86);
+          if (isFloor && midY > -8.5) cTmp.setHex(0x765e44); // -1F warm root floor
+          else if (isFloor && midY > -17.0) cTmp.setHex(0x528d66); // -2F lush moss floor
+          else if (isFloor) cTmp.setHex(0x286775); // -3F wet river slate floor
+          else sampleStrataColor(midY, cTmp, 0.88);
 
           const zFront = 0.2;
           const zBack = -CAVE_DEPTH + 0.1;
@@ -683,6 +758,14 @@ export function createOrganicEarthWorld(mats) {
             pA[0], pA[1], zFront,
             pB[0], pB[1], zBack,
             pA[0], pA[1], zBack
+          );
+          rUv.push(
+            pA[0] * 0.14, 0,
+            pB[0] * 0.14, 0,
+            pB[0] * 0.14, 0.7,
+            pA[0] * 0.14, 0,
+            pB[0] * 0.14, 0.7,
+            pA[0] * 0.14, 0.7
           );
           const dBack = 0.65;
           rCol.push(
@@ -705,14 +788,16 @@ export function createOrganicEarthWorld(mats) {
 
     const newFrontGeo = new THREE.BufferGeometry();
     newFrontGeo.setAttribute('position', new THREE.Float32BufferAttribute(fPos, 3));
+    newFrontGeo.setAttribute('normal', new THREE.Float32BufferAttribute(fNorm, 3));
     newFrontGeo.setAttribute('color', new THREE.Float32BufferAttribute(fCol, 3));
-    newFrontGeo.computeVertexNormals();
+    newFrontGeo.setAttribute('uv', new THREE.Float32BufferAttribute(fUv, 2));
     frontMesh.geometry.dispose();
     frontMesh.geometry = newFrontGeo;
 
     const newRimGeo = new THREE.BufferGeometry();
     newRimGeo.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3));
     newRimGeo.setAttribute('color', new THREE.Float32BufferAttribute(rCol, 3));
+    newRimGeo.setAttribute('uv', new THREE.Float32BufferAttribute(rUv, 2));
     newRimGeo.computeVertexNormals();
     rimMesh.geometry.dispose();
     rimMesh.geometry = newRimGeo;
@@ -1035,6 +1120,38 @@ export function createOrganicEarthWorld(mats) {
     }
   }
 
+  const enchantmentsGroup = new THREE.Group();
+  const enchantMeshes = new Map();
+  root.add(enchantmentsGroup);
+
+  const wandSparkles = createWandSparklePool(root, glowTex);
+
+  function syncEnchantments(enchantList) {
+    const keepIds = new Set((enchantList || []).map((e) => e.id));
+    for (const [id, rec] of enchantMeshes.entries()) {
+      if (!keepIds.has(id)) {
+        enchantmentsGroup.remove(rec.group);
+        enchantMeshes.delete(id);
+      }
+    }
+    for (const e of enchantList || []) {
+      if (!enchantMeshes.has(e.id)) {
+        const mesh = createEnchantedGrove3D(e.spellId, mats, glowTex, e.floorY, e.ceilY, e.seed || 1);
+        mesh.position.set(e.x, e.floorY, 0);
+        mesh.scale.setScalar(0.45);
+        enchantmentsGroup.add(mesh);
+        enchantMeshes.set(e.id, {
+          id: e.id,
+          spellId: e.spellId,
+          x: e.x,
+          y: (e.floorY + e.ceilY) * 0.5,
+          group: mesh,
+          popTimer: 0.24,
+        });
+      }
+    }
+  }
+
   function syncFacilities(facList) {
     const keepIds = new Set(facList.map((f) => f.id));
     for (const [id, rec] of facilityMeshes.entries()) {
@@ -1045,11 +1162,12 @@ export function createOrganicEarthWorld(mats) {
     }
     for (const f of facList) {
       if (!facilityMeshes.has(f.id)) {
-        const mesh = createFacility3D(f.type, mats);
+        const mesh = createRichFacility3D(f.type, mats, f.variant || 0);
         mesh.position.set(f.x, f.y, -2.15);
+        mesh.scale.setScalar(0.45);
         registerInteractive(mesh, { kind: 'facility', facId: f.id });
         facilitiesGroup.add(mesh);
-        facilityMeshes.set(f.id, { id: f.id, group: mesh, popTimer: 0.4 });
+        facilityMeshes.set(f.id, { id: f.id, group: mesh, popTimer: 0.24 });
       }
     }
   }
@@ -1186,7 +1304,8 @@ export function createOrganicEarthWorld(mats) {
       node.clueSprite.visible = node.clueSprite.material.opacity > 0.02;
     }
 
-    const litList = [];
+    // Collect light emitters from BOTH lit lanterns AND enchanted Magic Wand fairy groves!
+    const emitters = [];
     for (const rec of lanternMeshes.values()) {
       const tLit = rec.isOn ? 1 : 0;
       rec.litAmt = THREE.MathUtils.lerp(rec.litAmt, tLit, Math.min(1, dt * 6));
@@ -1204,18 +1323,43 @@ export function createOrganicEarthWorld(mats) {
       rec.group.rotation.z = Math.sin(elapsed * 1.4 + rec.group.position.x) * 0.045;
       if (rec.isOn) {
         const dSq = Math.pow(rec.group.position.x - cameraTarget.x, 2) + Math.pow(rec.group.position.y - cameraTarget.y, 2);
-        litList.push({ rec, dSq });
+        emitters.push({
+          x: rec.group.position.x,
+          y: rec.group.position.y - 0.3,
+          intensity: isCyan ? 28 : 32,
+          colorHex: isCyan ? 0x7ceeff : 0xffc268,
+          dSq,
+        });
       }
     }
 
-    litList.sort((a, b) => a.dSq - b.dSq);
+    for (const rec of enchantMeshes.values()) {
+      if (rec.popTimer > 0) {
+        rec.popTimer = Math.max(0, rec.popTimer - dt);
+        const t = 1 - rec.popTimer / 0.24;
+        const sc = 0.45 + 0.55 * (t < 0.72 ? (t / 0.72) * 1.08 : 1.08 - ((t - 0.72) / 0.28) * 0.08);
+        rec.group.scale.setScalar(sc);
+      }
+      if (rec.group.userData.update) rec.group.userData.update(elapsed);
+      const spell = MAGIC_SPELLS[rec.spellId] || MAGIC_SPELLS.forest;
+      const dSq = Math.pow(rec.x - cameraTarget.x, 2) + Math.pow(rec.y - cameraTarget.y, 2);
+      emitters.push({
+        x: rec.x,
+        y: rec.y,
+        intensity: 24,
+        colorHex: spell.lightHex,
+        dSq: dSq + 4, // subtle priority to lanterns if right next to one
+      });
+    }
+
+    emitters.sort((a, b) => a.dSq - b.dSq);
     for (let i = 0; i < lightPool.length; i++) {
       const slot = lightPool[i];
-      const item = litList[i];
+      const item = emitters[i];
       if (item) {
-        slot.targetPos.set(item.rec.group.position.x, item.rec.group.position.y - 0.3, -1.2);
-        slot.targetInt = item.rec.style === 'cyan' ? 28 : 32;
-        slot.targetCol.setHex(item.rec.style === 'cyan' ? 0x7ceeff : 0xffc268);
+        slot.targetPos.set(item.x, item.y, -1.2);
+        slot.targetInt = item.intensity;
+        slot.targetCol.setHex(item.colorHex);
       } else {
         slot.targetInt = 0;
       }
@@ -1227,12 +1371,14 @@ export function createOrganicEarthWorld(mats) {
     for (const rec of facilityMeshes.values()) {
       if (rec.popTimer > 0) {
         rec.popTimer = Math.max(0, rec.popTimer - dt);
-        const t = 1 - rec.popTimer / 0.4;
-        const sc = t < 0.7 ? (t / 0.7) * 1.12 : 1.12 - ((t - 0.7) / 0.3) * 0.12;
-        rec.group.scale.setScalar(Math.max(0.08, sc * 0.84));
+        const t = 1 - rec.popTimer / 0.24;
+        const sc = 0.45 + 0.55 * (t < 0.7 ? (t / 0.7) * 1.08 : 1.08 - ((t - 0.7) / 0.3) * 0.08);
+        rec.group.scale.setScalar(sc);
       }
       if (rec.group.userData.update) rec.group.userData.update(elapsed, dt);
     }
+
+    wandSparkles.update(dt);
 
     for (const d of debrisPool) {
       if (d.life <= 0) continue;
@@ -1260,20 +1406,24 @@ export function createOrganicEarthWorld(mats) {
   return {
     root,
     interactiveObjects,
+    registerInteractive,
     carveRaw,
     boreConnectorShaft,
     rebuildSculptedMeshes,
     isPointOpen,
     isNearCarvedSpace,
     findCaveFloorY,
+    findCaveCeilingY,
     getCarvedPercent,
     serializeField,
     loadSerializedField,
     syncConnectors,
     syncLanterns,
+    syncEnchantments,
     syncFacilities,
     syncDiscoveredWonders,
     spawnCarveCrumbs,
+    spawnWandSparkles: wandSparkles.spawn,
     setBrushPreview,
     update,
   };

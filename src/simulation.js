@@ -3,8 +3,10 @@ import {
   BEDROCK_DIVIDERS,
   BURIED_WONDERS,
   CARVE_TOOLS,
+  ECO_MILESTONES,
   FREEFORM_FACILITIES,
   INITIAL_STATE,
+  MAGIC_SPELLS,
   STORAGE_KEY,
   STRATA_LAYERS,
   TRAVELER_ORDERS,
@@ -16,7 +18,13 @@ import {
   createSurfaceArtisan,
   createSurfaceTraveler,
 } from './models/characters.js';
-import { createGlowSnail } from './models/critters.js';
+import { animateCritter, createGlowSnail, createMossBeetle } from './models/critters.js';
+import {
+  animateSpirit,
+  createCrystalButterfly,
+  createForestWisp,
+  createSporeSprite,
+} from './models/spirits.js';
 
 function loadState() {
   const base = JSON.parse(JSON.stringify(INITIAL_STATE));
@@ -32,6 +40,8 @@ function loadState() {
       unlockedLayers: Array.isArray(saved.unlockedLayers) ? saved.unlockedLayers : base.unlockedLayers,
       connectors: Array.isArray(saved.connectors) ? saved.connectors : base.connectors,
       lanterns: Array.isArray(saved.lanterns) ? saved.lanterns : base.lanterns,
+      enchantments: Array.isArray(saved.enchantments) ? saved.enchantments : [],
+      claimedMilestones: Array.isArray(saved.claimedMilestones) ? saved.claimedMilestones : [],
       facilities: Array.isArray(saved.facilities) ? saved.facilities : base.facilities,
       discoveredWonders: Array.isArray(saved.discoveredWonders) ? saved.discoveredWonders : [],
     };
@@ -47,9 +57,10 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     world.rebuildSculptedMeshes();
   }
 
-  let activeTool = 'carve'; // 'carve' | 'connect' | 'lamp' | 'build' | 'pan'
-  let buildSelection = 'sap_tap';
-  let selectedModal = null; // null | { kind: 'tool' | 'order' | 'connect_divider', dividerId? }
+  let activeTool = 'carve'; // 'carve' | 'magic' | 'connect' | 'lamp' | 'build' | 'pan'
+  let activeSpell = 'forest'; // 'forest' | 'mushroom' | 'crystal'
+  let buildSelection = 'tea_nook';
+  let selectedModal = null; // null | { kind: 'tool' | 'order' | 'connect_divider', dividerId?, x? }
   let saveTimer = 0;
   let carveDropAccum = 0;
   let liftSettleTimer = 6.5;
@@ -58,19 +69,64 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
   // Sync 3D world immediately
   world.syncConnectors(state.connectors, state.unlockedLayers);
   world.syncLanterns(state.lanterns);
+  world.syncEnchantments(state.enchantments);
   world.syncFacilities(state.facilities);
   world.syncDiscoveredWonders(state.discoveredWonders);
   state.carvedAreaPct = world.getCarvedPercent();
 
-  // ---------- LIVING RESIDENTS & SNAILS ----------
+  // ---------- LIVING RESIDENTS, CRITTERS & AWAKENED MAGICAL SPIRITS ----------
   const residents = [];
-  const snails = [];
+  const livingSpirits = new Map(); // id -> { id, kind, isCritter, mesh, baseX, baseY, floorY, layer, phase, cooldown, boopAnim }
 
   const travelerMesh = createSurfaceTraveler(mats, 0);
   travelerMesh.position.set(5.4, 0.04, -1.6);
   world.root.add(travelerMesh);
 
-  function syncResidents() {
+  function spawnSpiritAgent(id, kind, x, floorY, ceilY, layer, variant = 0) {
+    if (livingSpirits.has(id)) return;
+    let mesh;
+    let isCritter = false;
+    let y = floorY + 0.04;
+
+    if (kind === 'glow_snail') {
+      mesh = createGlowSnail(mats, variant);
+      isCritter = true;
+    } else if (kind === 'moss_beetle') {
+      mesh = createMossBeetle(mats, variant);
+      isCritter = true;
+    } else if (kind === 'forest_wisp') {
+      mesh = createForestWisp(mats, variant);
+      y = floorY + 0.72;
+    } else if (kind === 'spore_sprite') {
+      mesh = createSporeSprite(mats, variant);
+      y = floorY + 0.95;
+    } else {
+      mesh = createCrystalButterfly(mats, variant);
+      y = (floorY + ceilY) * 0.52;
+    }
+
+    const z = isCritter ? -1.55 : -1.75;
+    mesh.position.set(x, y, z);
+    world.registerInteractive(mesh, { kind: 'spirit_critter', agentId: id });
+    world.root.add(mesh);
+
+    livingSpirits.set(id, {
+      id,
+      kind,
+      isCritter,
+      mesh,
+      baseX: x,
+      baseY: y,
+      floorY,
+      layer,
+      phase: (livingSpirits.size + 1) * 1.9,
+      moving: true,
+      cooldown: 0,
+      boopAnim: null,
+    });
+  }
+
+  function syncResidentsAndSpirits() {
     const extraCount = state.facilities.filter(
       (f) => f.type === 'moss_hollow' || f.type === 'snail_sanctuary'
     ).length;
@@ -103,21 +159,34 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
       });
     }
 
-    if (
-      (state.discoveredWonders.includes('w2_pond') ||
-        state.facilities.some((f) => f.type === 'snail_sanctuary')) &&
-      snails.length === 0
-    ) {
-      for (let i = 0; i < 2; i++) {
-        const sMesh = createGlowSnail(mats, i);
-        const fy = world.findCaveFloorY(8.2 + i * 1.1, -13.0) ?? -14.8;
-        sMesh.position.set(8.2 + i * 1.1, fy + 0.04, -1.7);
-        world.root.add(sMesh);
-        snails.push({ mesh: sMesh, baseX: 8.2 + i * 1.1, y: fy + 0.04, ph: i * 2.4 });
+    // Spawn spirits & critters from enchanted Magic Wand groves!
+    for (let i = 0; i < state.enchantments.length; i++) {
+      const e = state.enchantments[i];
+      if (e.spellId === 'forest') {
+        spawnSpiritAgent(`sp_wisp_${e.id}`, 'forest_wisp', e.x - 0.55, e.floorY, e.ceilY, e.layer, i);
+        if (i % 2 === 0) {
+          spawnSpiritAgent(`sp_beetle_${e.id}`, 'moss_beetle', e.x + 0.7, e.floorY, e.ceilY, e.layer, i);
+        }
+      } else if (e.spellId === 'mushroom') {
+        spawnSpiritAgent(`sp_snail_${e.id}`, 'glow_snail', e.x + 0.5, e.floorY, e.ceilY, e.layer, i);
+        spawnSpiritAgent(`sp_spore_${e.id}`, 'spore_sprite', e.x - 0.65, e.floorY, e.ceilY, e.layer, i);
+      } else {
+        spawnSpiritAgent(`sp_bfly1_${e.id}`, 'crystal_butterfly', e.x - 0.45, e.floorY, e.ceilY, e.layer, i);
+        spawnSpiritAgent(`sp_bfly2_${e.id}`, 'crystal_butterfly', e.x + 0.65, e.floorY, e.ceilY, e.layer, i + 1);
       }
     }
+
+    // Also spawn Glow Snails when Moss Pond wonder or Snail Pavilion exists
+    if (
+      state.discoveredWonders.includes('w2_pond') ||
+      state.facilities.some((f) => f.type === 'snail_sanctuary')
+    ) {
+      const fy = world.findCaveFloorY(8.4, -13.0) ?? -14.8;
+      spawnSpiritAgent('sp_pond_snail_0', 'glow_snail', 8.2, fy, -11.0, 2, 0);
+      spawnSpiritAgent('sp_pond_snail_1', 'glow_snail', 9.2, fy, -11.0, 2, 1);
+    }
   }
-  syncResidents();
+  syncResidentsAndSpirits();
 
   function saveState() {
     try {
@@ -157,6 +226,36 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     if (onFloatingText) onFloatingText(new THREE.Vector3(x, y, z), text, color);
   }
 
+  function recomputeEcoVitality(triggerMilestones = true) {
+    let score = Math.round((state.carvedAreaPct || 2) * 0.8);
+    score += getLitCount() * 4;
+    for (const e of state.enchantments) {
+      const sp = MAGIC_SPELLS[e.spellId];
+      score += sp ? sp.vitality : 10;
+    }
+    const uniqueTypes = new Set();
+    for (const f of state.facilities) {
+      const def = FREEFORM_FACILITIES[f.type];
+      score += def ? def.vitality || 8 : 8;
+      uniqueTypes.add(f.type);
+    }
+    // Diversity bonus rewards varied storybook architecture!
+    score += uniqueTypes.size * 6;
+    score += (state.discoveredWonders || []).length * 5;
+    state.ecoVitality = score;
+
+    if (triggerMilestones) {
+      for (const m of ECO_MILESTONES) {
+        if (score >= m.target && !state.claimedMilestones.includes(m.id)) {
+          state.claimedMilestones.push(m.id);
+          const txt = addResources(m.reward);
+          world.spawnWandSparkles(0, -4.5, 'forest', 22);
+          emitFloat(0, -2.5, 1.2, `生机里程碑【${m.title}】！${txt}`, '#ffe894');
+        }
+      }
+    }
+  }
+
   function getToolConfig() {
     return CARVE_TOOLS[state.toolLevel || 1] || CARVE_TOOLS[1];
   }
@@ -169,8 +268,20 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     return state.facilities.some((f) => f.type === 'waterwheel_pump');
   }
 
+  function hasObservatory() {
+    return state.facilities.some((f) => f.type === 'firefly_observatory');
+  }
+
+  function hasHotSpring() {
+    return state.facilities.some((f) => f.type === 'hotspring_pavilion');
+  }
+
   function getLitCount() {
     return state.lanterns.filter((l) => l.on).length;
+  }
+
+  function getSpiritCount() {
+    return livingSpirits.size;
   }
 
   function getNextLockedDivider() {
@@ -178,6 +289,8 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
       (d) => state.unlockedLayers.includes(d.fromLayer) && !state.unlockedLayers.includes(d.toLayer)
     );
   }
+
+  recomputeEcoVitality(false);
 
   // ---------- VERB #1: LAYER-BOUNDED FREEFORM ORGANIC CARVING! ----------
   function carveAt(wx, wy, silentIfBlocked = false) {
@@ -232,7 +345,6 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
       }
     }
 
-    // Check discovery of wonders within this layer!
     for (const w of BURIED_WONDERS) {
       if (w.layer !== layerId || state.discoveredWonders.includes(w.id)) continue;
       if (Math.hypot(wx - w.x, wy - w.y) <= w.radius + rx * 0.72) {
@@ -240,17 +352,113 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
         world.carveRaw(w.x, w.y, w.radius + 0.7, w.radius * 0.82, 1.45, false, layerId);
         world.rebuildSculptedMeshes();
         world.syncDiscoveredWonders(state.discoveredWonders);
-        syncResidents();
+        syncResidentsAndSpirits();
         const rTxt = addResources(w.reward);
         emitFloat(w.x, w.y + 1.4, 1.0, `发现奇观【${w.name}】！${rTxt}`, '#ffe492');
       }
     }
 
+    recomputeEcoVitality(true);
     if (onStateChange) onStateChange();
     return true;
   }
 
-  // ---------- VERB #2: INSTALL VERTICAL CONNECTORS THROUGH BEDROCK DIVIDERS! ----------
+  // ---------- VERB #2: ECOLOGICAL MAGIC WAND (SWIPE TO BLOOM LIVING FAIRY GROVES!) ----------
+  function castMagicAt(wx, wy, spellId = activeSpell, silentIfClose = false) {
+    const spell = MAGIC_SPELLS[spellId] || MAGIC_SPELLS.forest;
+    const layerId = getLayerIdAtY(wy);
+    if (layerId <= 0 || !world.isPointOpen(wx, wy)) {
+      if (!silentIfClose) {
+        emitFloat(wx, wy + 0.7, 0.9, '请先挖开洞窟，再用【生态魔杖】在洞内轻轻一划！', '#ffe6a2');
+      }
+      return false;
+    }
+
+    // Keep enchanted groves nicely spaced so swiping creates a continuous fairy forest without clutter!
+    if (state.enchantments.some((e) => e.layer === layerId && Math.abs(e.x - wx) < 3.4)) {
+      world.spawnWandSparkles(wx, wy, spell.id, 6);
+      return false;
+    }
+
+    const isFreeFirst = state.enchantments.length === 0;
+    const cost = isFreeFirst ? {} : spell.cost;
+    if (!canAfford(cost)) {
+      if (!silentIfClose) {
+        emitFloat(wx, wy + 0.8, 0.9, `施法物资不足，无法施放【${spell.name}】`, '#f0a686');
+      }
+      return false;
+    }
+
+    const floorY = world.findCaveFloorY(wx, wy);
+    const ceilY = world.findCaveCeilingY(wx, wy);
+    if (floorY === null || ceilY === null) return false;
+
+    spend(cost);
+    const node = {
+      id: `ench_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      spellId: spell.id,
+      layer: layerId,
+      x: Number(wx.toFixed(2)),
+      y: Number(((floorY + ceilY) * 0.5).toFixed(2)),
+      floorY: Number(floorY.toFixed(2)),
+      ceilY: Number(ceilY.toFixed(2)),
+      seed: Math.floor(Math.abs(wx * 17 + wy * 31) + state.enchantments.length * 13),
+    };
+    state.enchantments.push(node);
+
+    world.syncEnchantments(state.enchantments);
+    world.spawnWandSparkles(wx, (floorY + ceilY) * 0.5, spell.id, 18);
+    syncResidentsAndSpirits();
+    recomputeEcoVitality(true);
+
+    const msg =
+      spell.id === 'forest'
+        ? '森灵萤火咒绽放！唤醒萤火虫与森灵小精灵！'
+        : spell.id === 'mushroom'
+        ? '幽光菌海咒绽放！唤醒荧光蜗牛与伞菌小精灵！'
+        : '星晶泉流咒绽放！唤醒水晶彩蝶与星泉水帘！';
+    emitFloat(wx, ceilY - 0.3, 1.0, msg, spell.id === 'crystal' ? '#92f4ff' : '#d8ff9e');
+
+    saveState();
+    if (onStateChange) onStateChange();
+    return true;
+  }
+
+  // ---------- INTERACTIVE SPIRIT / CRITTER BOOP REWARD! ----------
+  function boopSpiritById(agentId) {
+    const ag = livingSpirits.get(agentId);
+    if (!ag) return false;
+    ag.boopAnim = { elapsed: 0, duration: 0.45 };
+    world.spawnWandSparkles(
+      ag.mesh.position.x,
+      ag.mesh.position.y + 0.3,
+      ag.kind === 'crystal_butterfly' ? 'crystal' : ag.kind === 'glow_snail' ? 'mushroom' : 'forest',
+      10
+    );
+
+    if (ag.cooldown > 0) {
+      emitFloat(ag.mesh.position.x, ag.mesh.position.y + 0.9, 0.9, '小精灵开心转了个圈！', '#fff2c4');
+      return true;
+    }
+
+    ag.cooldown = 8.0;
+    const meta = ag.mesh.userData.critter || ag.mesh.userData.spirit;
+    const resKey = (meta && meta.yieldResource) || 'gold';
+    const amt = resKey === 'gold' ? 5 : 2;
+    const txt = addResources({ [resKey]: amt });
+    emitFloat(
+      ag.mesh.position.x,
+      ag.mesh.position.y + 1.0,
+      0.9,
+      `${meta ? meta.name : '小精灵'}赠礼 ${txt}`,
+      resKey === 'crystal' ? '#92f4ff' : '#ffe89c'
+    );
+    saveState();
+    if (onStateChange) onStateChange();
+    return true;
+  }
+
+  // ---------- VERB #3: INSTALL VERTICAL CONNECTORS THROUGH BEDROCK DIVIDERS! ----------
   function installConnector(dividerId, customX = null) {
     const div = BEDROCK_DIVIDERS.find((d) => d.id === dividerId);
     if (!div) return false;
@@ -260,7 +468,6 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     }
 
     const alreadyUnlockedTo = state.unlockedLayers.includes(div.toLayer);
-    // Allow building extra parallel ladder shafts too (at half cost!), or unlocking the new layer at full cost
     const cost = alreadyUnlockedTo
       ? { wood: Math.round(div.cost.wood * 0.6), gold: Math.round(div.cost.gold * 0.6) }
       : div.cost;
@@ -271,7 +478,6 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     }
 
     const xPos = THREE.MathUtils.clamp(customX !== null ? customX : div.defaultX, -18, 18);
-    // Prevent overlapping existing connector at nearly identical X
     if (state.connectors.some((c) => c.dividerId === dividerId && Math.abs(c.x - xPos) < 3.6)) {
       emitFloat(xPos, div.yTop, 1.0, '此处附近已有竖井通道，可换个横向位置架设', '#f4c094');
       return false;
@@ -282,9 +488,7 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
       state.unlockedLayers.push(div.toLayer);
     }
 
-    // Ensure upper approach is cleanly carved right above the shaft
     world.carveRaw(xPos, STRATA_LAYERS[div.fromLayer].midY - 0.8, 2.4, 2.2, 1.4, false, div.fromLayer);
-    // Bore cleanly through bedrock divider + open cozy organic landing alcove in lower layer!
     world.boreConnectorShaft(xPos, div);
 
     state.connectors.push({
@@ -296,7 +500,6 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
       hasWaterPipe: div.hasWaterPipe,
     });
 
-    // Place a cozy starter unlit/lit lantern right in the newly opened layer landing!
     const toCfg = STRATA_LAYERS[div.toLayer];
     if (!alreadyUnlockedTo) {
       state.lanterns.push({
@@ -312,7 +515,8 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     world.syncConnectors(state.connectors, state.unlockedLayers);
     world.syncLanterns(state.lanterns);
     state.carvedAreaPct = world.getCarvedPercent();
-    syncResidents();
+    syncResidentsAndSpirits();
+    recomputeEcoVitality(true);
 
     emitFloat(
       xPos,
@@ -330,12 +534,13 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     return true;
   }
 
-  // ---------- VERB #3: FREEFORM LANTERNS & TOGGLE ON / OFF ----------
+  // ---------- VERB #4: FREEFORM LANTERNS & TOGGLE ON / OFF ----------
   function toggleLanternById(id) {
     const lan = state.lanterns.find((l) => l.id === id);
     if (!lan) return false;
     lan.on = !lan.on;
     world.syncLanterns(state.lanterns);
+    recomputeEcoVitality(true);
     emitFloat(
       lan.x,
       lan.y + 0.8,
@@ -374,13 +579,14 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
       on: true,
     });
     world.syncLanterns(state.lanterns);
+    recomputeEcoVitality(true);
     emitFloat(wx, wy + 0.9, 0.9, style === 'cyan' ? '挂上冰晶微光灯！' : '挂上暖琥珀提灯！', style === 'cyan' ? '#92f2ff' : '#ffe498');
     saveState();
     if (onStateChange) onStateChange();
     return true;
   }
 
-  // ---------- VERB #4: LAYER-SPECIALIZED FREEFORM BUILDING! ----------
+  // ---------- VERB #5: 9 DISTINCT LAYER-SPECIALIZED BUILDINGS WITH VARIANT DIVERSITY! ----------
   function placeFacilityAt(wx, wy, type = buildSelection) {
     const def = FREEFORM_FACILITIES[type];
     if (!def) return false;
@@ -406,6 +612,7 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     }
 
     spend(def.cost);
+    const sameCount = state.facilities.filter((f) => f.type === type).length;
     state.facilities.push({
       id: `fac_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       type,
@@ -413,9 +620,11 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
       x: Number(wx.toFixed(2)),
       y: Number(floorY.toFixed(2)),
       level: 1,
+      variant: sameCount,
     });
     world.syncFacilities(state.facilities);
-    syncResidents();
+    syncResidentsAndSpirits();
+    recomputeEcoVitality(true);
 
     emitFloat(
       wx,
@@ -423,8 +632,10 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
       0.9,
       type === 'waterwheel_pump'
         ? '水力水车运转！青碧净水沿铜管泵回 -2F/-1F，产速 ×2！'
+        : type === 'hotspring_pavilion'
+        ? '秘境晶泉浴亭落成！旅人订单赏金 ×1.5！'
         : `在 ${STRATA_LAYERS[def.layer].label} 建成 ${def.name}！`,
-      type === 'waterwheel_pump' ? '#8ef2ff' : '#ffe494'
+      type === 'waterwheel_pump' || type === 'hotspring_pavilion' ? '#8ef2ff' : '#ffe494'
     );
     saveState();
     if (onStateChange) onStateChange();
@@ -470,10 +681,11 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     const ord = getActiveOrder();
     if (!ord || !canAfford(ord.req)) return false;
     spend(ord.req);
-    state.resources.gold = (state.resources.gold || 0) + ord.rewardGold;
+    const bonusGold = Math.round(ord.rewardGold * (hasHotSpring() ? 1.5 : 1.0));
+    state.resources.gold = (state.resources.gold || 0) + bonusGold;
     state.orderIndex = ((state.orderIndex || 0) + 1) % TRAVELER_ORDERS.length;
     state.ordersCompleted = (state.ordersCompleted || 0) + 1;
-    emitFloat(6.4, 3.0, -1.6, `订单交付！+${ord.rewardGold} 金币`, '#ffd86b');
+    emitFloat(6.4, 3.0, -1.6, `订单交付！+${bonusGold} 金币`, '#ffd86b');
     saveState();
     if (onStateChange) onStateChange();
     return true;
@@ -481,6 +693,14 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
 
   function setActiveTool(t) {
     activeTool = t;
+    selectedModal = null;
+    if (onStateChange) onStateChange();
+  }
+
+  function setActiveSpell(spId) {
+    if (!MAGIC_SPELLS[spId]) return;
+    activeSpell = spId;
+    activeTool = 'magic';
     selectedModal = null;
     if (onStateChange) onStateChange();
   }
@@ -511,27 +731,36 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     window.location.reload();
   }
 
-  // ---------- CROSS-LAYER PRODUCTION & LIFT DELIVERY CYCLE ----------
+  // ---------- CROSS-LAYER PRODUCTION, MAGIC GROVE GIFTS & LIFT DELIVERY ----------
   function updateProduction(dt) {
     if (state.sunBuffTimer > 0) state.sunBuffTimer = Math.max(0, state.sunBuffTimer - dt);
     const pumping = isWaterPumping();
     const sunMult = state.sunBuffTimer > 0 ? 1.6 : 1.0;
+    const obsMult = hasObservatory() ? 1.5 : 1.0;
     const snailBonus = 1 + state.facilities.filter((f) => f.type === 'snail_sanctuary').length * 0.3;
 
-    prodAccum.wood += (8 / 60) * dt;
+    prodAccum.wood += (9 / 60) * dt;
     let changed = false;
+
+    // Enchanted Magic Wand groves gently gift natural resources!
+    for (const e of state.enchantments) {
+      if (e.spellId === 'forest') prodAccum.sap += (5 / 60) * dt * obsMult;
+      else if (e.spellId === 'mushroom') prodAccum.mushroom += (6 / 60) * dt * obsMult;
+      else prodAccum.crystal += (4 / 60) * dt * obsMult;
+    }
 
     for (const f of state.facilities) {
       const def = FREEFORM_FACILITIES[f.type];
       if (!def || !def.produces || !def.ratePerMin) continue;
 
       const nearLit = state.lanterns.some((l) => l.on && Math.hypot(l.x - f.x, l.y - f.y) < 7.5);
-      let mult = (f.level || 1) * (nearLit ? 1.45 : 0.85);
+      const nearEnch = state.enchantments.some((e) => e.layer === f.layer && Math.abs(e.x - f.x) < 5.2);
+      let mult = (f.level || 1) * (nearLit ? 1.35 : 0.9) * (nearEnch ? 1.28 : 1.0);
       if (f.layer === 1) {
         if (f.type === 'sap_tap') mult *= sunMult;
-        if (pumping) mult *= 2.0; // -3F Waterwheel Pump boosts -1F ×2!
+        if (pumping) mult *= 2.0;
       } else if (f.layer === 2) {
-        mult *= snailBonus * (pumping ? 2.0 : 1.0); // -3F Waterwheel Pump boosts -2F ×2!
+        mult *= snailBonus * (pumping ? 2.0 : 1.0);
       }
       prodAccum[def.produces] = (prodAccum[def.produces] || 0) + (def.ratePerMin / 60) * dt * mult;
     }
@@ -545,7 +774,6 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
       }
     }
 
-    // Automatic cross-layer Winch Lift Gold Settlement once -2F or -3F is connected!
     if (state.unlockedLayers.length >= 2) {
       liftSettleTimer -= dt * (pumping ? 1.45 : 1.0);
       if (liftSettleTimer <= 0) {
@@ -570,9 +798,23 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     travelerMesh.position.x = 5.4 + Math.sin(elapsed * 0.48) * 1.1;
     travelerMesh.rotation.y = Math.cos(elapsed * 0.48) > 0 ? Math.PI / 2 : -Math.PI / 2;
 
-    for (const s of snails) {
-      s.mesh.position.x = s.baseX + Math.sin(elapsed * 0.35 + s.ph) * 1.2;
-      s.mesh.rotation.y = Math.cos(elapsed * 0.35 + s.ph) > 0 ? Math.PI / 2 : -Math.PI / 2;
+    for (const ag of livingSpirits.values()) {
+      if (ag.cooldown > 0) ag.cooldown = Math.max(0, ag.cooldown - dt);
+      if (ag.isCritter) {
+        const nx = ag.baseX + Math.sin(elapsed * 0.36 + ag.phase) * 1.35;
+        ag.mesh.position.x = nx;
+        const fy = world.findCaveFloorY(nx, ag.floorY + 0.8);
+        if (fy !== null) ag.mesh.position.y = fy + 0.04;
+        ag.mesh.rotation.y = Math.cos(elapsed * 0.36 + ag.phase) > 0 ? Math.PI / 2 : -Math.PI / 2;
+        animateCritter(ag.mesh, elapsed, dt, ag);
+      } else {
+        const radius = ag.kind === 'crystal_butterfly' ? 1.9 : 1.15;
+        const spd = ag.kind === 'crystal_butterfly' ? 0.85 : 0.46;
+        ag.mesh.position.x = ag.baseX + Math.sin(elapsed * spd + ag.phase) * radius;
+        ag.mesh.position.y = ag.baseY + Math.sin(elapsed * spd * 1.7 + ag.phase) * 0.32;
+        ag.mesh.rotation.y = Math.cos(elapsed * spd + ag.phase) > 0 ? Math.PI / 2 : -Math.PI / 2;
+        animateSpirit(ag.mesh, elapsed, dt, ag);
+      }
     }
 
     for (const r of residents) {
@@ -636,6 +878,9 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     get activeTool() {
       return activeTool;
     },
+    get activeSpell() {
+      return activeSpell;
+    },
     get buildSelection() {
       return buildSelection;
     },
@@ -647,8 +892,11 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     getNextLockedDivider,
     isWaterPumping,
     getLitCount,
+    getSpiritCount,
     canAfford,
     carveAt,
+    castMagicAt,
+    boopSpiritById,
     installConnector,
     toggleLanternById,
     placeLanternAt,
@@ -658,6 +906,7 @@ export function createSimulation({ mats, world, onStateChange, onFloatingText })
     upgradeCarveTool,
     deliverOrder,
     setActiveTool,
+    setActiveSpell,
     setBuildSelection,
     openModal,
     closeModal,

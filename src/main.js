@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BEDROCK_DIVIDERS, DEPTH_THEMES, getLayerIdAtY } from './config.js';
+import { BEDROCK_DIVIDERS, DEPTH_THEMES, MAGIC_SPELLS, getLayerIdAtY } from './config.js';
 import { createMaterialLibrary } from './materials.js';
 import { createSkyDome } from './models/atmosphere.js';
 import { createOrganicEarthWorld } from './models/organic_earth.js';
@@ -173,7 +173,8 @@ function getHitInteractive(clientX, clientY) {
 }
 
 let isCarvingStroke = false;
-let lastCarvePt = null;
+let isMagicStroke = false;
+let lastStrokePt = null;
 
 function pickClosestDivider(y) {
   return y > -13.0 ? BEDROCK_DIVIDERS[0] : BEDROCK_DIVIDERS[1];
@@ -181,13 +182,14 @@ function pickClosestDivider(y) {
 
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 && e.pointerType === 'mouse') return;
-  if (sim.activeTool !== 'carve') return;
+  if (sim.activeTool !== 'carve' && sim.activeTool !== 'magic') return;
 
-  // Don't start a carve stroke if user directly tapped a lantern, divider blueprint, or 0F landmark!
+  // Don't start a carve/wand stroke if user directly tapped a lantern, spirit, divider blueprint, or 0F landmark!
   const hit = getHitInteractive(e.clientX, e.clientY);
   if (
     hit &&
     (hit.kind === 'lantern' ||
+      hit.kind === 'spirit_critter' ||
       hit.kind === 'divider_blueprint' ||
       hit.kind === 'sun_tree' ||
       hit.kind === 'order_shop')
@@ -197,9 +199,15 @@ canvas.addEventListener('pointerdown', (e) => {
 
   const pt = getEarthPoint(e.clientX, e.clientY);
   if (pt && pt.y < -0.5) {
-    isCarvingStroke = true;
-    lastCarvePt = pt.clone();
-    sim.carveAt(pt.x, pt.y, false);
+    if (sim.activeTool === 'carve') {
+      isCarvingStroke = true;
+      lastStrokePt = pt.clone();
+      sim.carveAt(pt.x, pt.y, false);
+    } else if (sim.activeTool === 'magic') {
+      isMagicStroke = true;
+      lastStrokePt = pt.clone();
+      sim.castMagicAt(pt.x, pt.y, sim.activeSpell, false);
+    }
   }
 });
 
@@ -207,13 +215,19 @@ canvas.addEventListener('pointermove', (e) => {
   const pt = getEarthPoint(e.clientX, e.clientY);
 
   if (isCarvingStroke && pt && pt.y < -0.5) {
-    if (!lastCarvePt || lastCarvePt.distanceTo(pt) >= 0.72) {
+    if (!lastStrokePt || lastStrokePt.distanceTo(pt) >= 0.72) {
       sim.carveAt(pt.x, pt.y, true);
-      lastCarvePt = pt.clone();
+      lastStrokePt = pt.clone();
+    }
+  } else if (isMagicStroke && pt && pt.y < -0.5) {
+    if (!lastStrokePt || lastStrokePt.distanceTo(pt) >= 1.1) {
+      world.spawnWandSparkles(pt.x, pt.y, sim.activeSpell, 5);
+      sim.castMagicAt(pt.x, pt.y, sim.activeSpell, true);
+      lastStrokePt = pt.clone();
     }
   }
 
-  // Show soft glowing cursor brush ring when hovering underground in carve/connect/lamp/build modes
+  // Show soft glowing cursor brush ring when hovering underground in carve/magic/connect/lamp/build modes
   if (pt && pt.y < -0.5 && sim.activeTool !== 'pan') {
     if (sim.activeTool === 'connect') {
       const div = pickClosestDivider(pt.y);
@@ -222,6 +236,14 @@ canvas.addEventListener('pointermove', (e) => {
       const fromUnlocked = sim.state.unlockedLayers.includes(div.fromLayer);
       const col = !fromUnlocked ? 0x8ca6a8 : div.hasWaterPipe ? 0x8ef2ff : 0xffe08a;
       world.setBrushPreview(true, cx, cy, 1.35, col);
+      canvas.style.cursor = 'crosshair';
+      return;
+    }
+
+    if (sim.activeTool === 'magic') {
+      const spell = MAGIC_SPELLS[sim.activeSpell] || MAGIC_SPELLS.forest;
+      const open = world.isPointOpen(pt.x, pt.y);
+      world.setBrushPreview(true, pt.x, pt.y, 1.85, open ? spell.glowHex : 0x8ca6a8);
       canvas.style.cursor = 'crosshair';
       return;
     }
@@ -254,9 +276,10 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 window.addEventListener('pointerup', (e) => {
-  if (isCarvingStroke) {
+  if (isCarvingStroke || isMagicStroke) {
     isCarvingStroke = false;
-    lastCarvePt = null;
+    isMagicStroke = false;
+    lastStrokePt = null;
     return;
   }
   if (e.target !== canvas) return;
@@ -265,6 +288,10 @@ window.addEventListener('pointerup', (e) => {
 
   const hit = getHitInteractive(e.clientX, e.clientY);
   if (hit) {
+    if (hit.kind === 'spirit_critter') {
+      sim.boopSpiritById(hit.agentId);
+      return;
+    }
     if (hit.kind === 'divider_blueprint') {
       if (sim.activeTool === 'connect') {
         if (!sim.installConnector(hit.dividerId, 0)) {
@@ -351,6 +378,7 @@ window.__EARTHCORE__ = {
     uiRef.render();
   },
   setActiveTool: (t) => sim.setActiveTool(t),
+  setActiveSpell: (s) => sim.setActiveSpell(s),
   carvePath: (pts) => {
     let carved = 0;
     for (const [x, y] of pts) {
@@ -358,6 +386,7 @@ window.__EARTHCORE__ = {
     }
     return carved;
   },
+  castMagicAt: (x, y, spellId) => sim.castMagicAt(x, y, spellId, false),
   installConnector: (dividerId, x = null) => sim.installConnector(dividerId, x),
   openModal: (m) => sim.openModal(m),
   closeModal: () => sim.closeModal(),
@@ -370,7 +399,11 @@ window.__EARTHCORE__ = {
   getStats: () => ({
     depthZone: cameraRig.depthZone,
     activeTool: sim.activeTool,
+    activeSpell: sim.activeSpell,
     carvedPct: sim.state.carvedAreaPct,
+    ecoVitality: sim.state.ecoVitality,
+    enchantmentCount: sim.state.enchantments.length,
+    spiritCount: sim.getSpiritCount(),
     unlockedLayers: [...sim.state.unlockedLayers],
     connectorCount: sim.state.connectors.length,
     waterPumping: sim.isWaterPumping(),
