@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
-  <meta name="theme-color" content="#cfeaf0" />
-  <title>地心微光 · 阶段一横屏 MVP</title>
+  <meta name="theme-color" content="#9cccd9" />
+  <title>地心微光 · 立体横截面地心沙盒</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpolygon points='12 2 18 9 12 22 6 9' fill='%238be8ff' stroke='%231d3a46' stroke-width='1.5'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="src/style.css" />
   <script type="importmap">
@@ -16,93 +16,107 @@
   </script>
 </head>
 <body>
-  <canvas id="scene-canvas" aria-label="地心微光 3D 场景"></canvas>
+  <canvas id="scene-canvas" aria-label="地心微光 3D 立体剖面场景"></canvas>
 
   <div id="hud" data-layer="0">
-    <!-- Top-Left: Compact single-row resource bar -->
-    <div class="resource-bar glass" aria-label="资源概览">
-      <div class="res-item" title="金币">
-        <span class="res-icon" data-svg="gold"></span>
-        <span class="res-label">金币</span>
-        <span class="res-val" id="res-gold">0</span>
+    <!-- Top-Left: Compact resource bar + slim cross-layer synergy pills -->
+    <div class="top-left-stack">
+      <div class="resource-bar glass" aria-label="资源概览">
+        <div class="res-item" title="金币">
+          <span class="res-icon" data-svg="gold"></span>
+          <span class="res-label">金币</span>
+          <span class="res-val" id="res-gold">38</span>
+        </div>
+        <span class="res-sep"></span>
+        <div class="res-item" title="木材">
+          <span class="res-icon" data-svg="wood"></span>
+          <span class="res-label">木材</span>
+          <span class="res-val" id="res-wood">34</span>
+        </div>
+        <span class="res-sep"></span>
+        <div class="res-item" title="荧光菌">
+          <span class="res-icon" data-svg="mushroom"></span>
+          <span class="res-label">荧光菌</span>
+          <span class="res-val" id="res-mushroom">8</span>
+        </div>
+        <span class="res-sep"></span>
+        <div class="res-item" title="琥珀树汁（点灯燃料）">
+          <span class="res-icon" data-svg="sap"></span>
+          <span class="res-label">树汁</span>
+          <span class="res-val" id="res-sap">4</span>
+        </div>
+        <span class="res-sep"></span>
+        <div class="res-item" id="res-crystal-item" title="声波水晶">
+          <span class="res-icon" data-svg="crystal"></span>
+          <span class="res-label">水晶</span>
+          <span class="res-val" id="res-crystal">2</span>
+        </div>
       </div>
-      <div class="res-item" title="木材">
-        <span class="res-icon" data-svg="wood"></span>
-        <span class="res-label">木材</span>
-        <span class="res-val" id="res-wood">0</span>
-      </div>
-      <div class="res-item" title="荧光菌">
-        <span class="res-icon" data-svg="mushroom"></span>
-        <span class="res-label">荧光菌</span>
-        <span class="res-val" id="res-mushroom">0</span>
-      </div>
-      <div class="res-item" title="琥珀树汁">
-        <span class="res-icon" data-svg="sap"></span>
-        <span class="res-label">树汁</span>
-        <span class="res-val" id="res-sap">0</span>
-      </div>
-      <div class="res-item" id="res-crystal-item" title="声波水晶" hidden>
-        <span class="res-icon" data-svg="crystal"></span>
-        <span class="res-label">水晶</span>
-        <span class="res-val" id="res-crystal">0</span>
+
+      <!-- Compact Live Cross-Layer Synergy & Light Toggle Row -->
+      <div class="synergy-row" aria-label="跨层联动与开关灯">
+        <button class="syn-chip glass" id="btn-quick-light" title="快捷开关当前洞窟灯光">
+          <span class="syn-svg" data-svg="lamp"></span>
+          <span id="syn-light-text">洞窟灯光 0/4</span>
+        </button>
+        <button class="syn-chip glass" id="btn-order-chip" title="查看并交付 0F 地表旅人订单">
+          <span class="syn-svg" data-svg="order"></span>
+          <span id="syn-order-text">旅人订单</span>
+        </button>
+        <span class="syn-chip glass static" id="syn-pump-chip" title="-2F 水力水车泵水反哺 -1F">
+          <span class="syn-svg" data-svg="water"></span>
+          <span id="syn-pump-text">水力待建</span>
+        </span>
       </div>
     </div>
 
-    <!-- Top-Right: Subtle title watermark + reset button -->
-    <div class="top-right">
-      <div class="brand-pill glass"><strong>地心微光</strong>MVP</div>
-      <button class="icon-btn glass" id="reset-btn" title="重置进度" aria-label="重置进度">
-        <span data-svg="reset"></span>
+    <!-- Top-Right: Minimal title badge & reset -->
+    <div class="top-right-tools">
+      <div class="brand-pill glass">
+        <strong>地心微光</strong>
+        <span>3D 剖面</span>
+      </div>
+      <button class="icon-btn glass" id="btn-reset" title="重置进度" aria-label="重置进度">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+          <path d="M3 3v5h5" />
+        </svg>
       </button>
     </div>
 
-    <!-- Right-Edge Middle: Vertical Depth Ruler (0F / -1F) -->
-    <nav class="depth-ruler glass" aria-label="地层深度切换">
+    <!-- Right-Edge Vertical Cross-Section Depth Ruler -->
+    <nav class="depth-ruler glass" aria-label="剖面视点导航">
       <div class="ruler-track" aria-hidden="true">
         <div class="ruler-line"></div>
-        <div class="lift-dot" id="lift-indicator" title="升降梯当前位置"></div>
+        <div class="lift-dot" id="lift-dot" title="升降梯实时位置"></div>
       </div>
-      <div class="depth-buttons">
-        <button class="depth-btn active" id="depth-0" type="button">
-          <span class="depth-svg" data-svg="surface"></span>
-          <span class="depth-meta">
-            <strong>0F 地表</strong>
-            <small>林间大本营</small>
-          </span>
-        </button>
-        <button class="depth-btn" id="depth-1" type="button">
-          <span class="depth-svg" data-svg="cavern"></span>
-          <span class="depth-meta">
-            <strong>-1F 树根洞</strong>
-            <small>苔藓洞窟</small>
-          </span>
-        </button>
-      </div>
+      <div class="depth-buttons" id="depth-buttons"></div>
     </nav>
 
-    <!-- Bottom-Center: Minimal single-line guided hint -->
-    <div class="quest-bar glass" id="quest-bar" role="status" aria-live="polite">
-      <span class="quest-dot" aria-hidden="true"></span>
-      <span id="quest-text">点击左侧【林间伐木营地】手动收割木材，或点击发光空地建造【营地木屋】</span>
+    <!-- Bottom: Single-line guide hint (auto-hides when drawer opens) -->
+    <div class="quest-bar glass" id="quest-bar">
+      <span class="quest-dot"></span>
+      <span id="quest-text">上下拖拽屏幕浏览三层剖面（左右拖拽 360° 旋转）</span>
     </div>
 
-    <!-- Bottom Slide-Up Contextual Build / Inspect Drawer (hidden when idle) -->
-    <section class="action-drawer glass" id="action-drawer" aria-label="建造与设施管理">
+    <!-- Contextual Action Drawer -->
+    <section class="action-drawer glass" id="action-drawer" aria-live="polite">
       <div class="drawer-header">
-        <div class="drawer-titles">
-          <h2 id="drawer-title">空地基座</h2>
-          <span id="drawer-sub">选择要建造的设施</span>
+        <div>
+          <h2 id="drawer-title">设施详情</h2>
+          <p id="drawer-sub">选择操作</p>
         </div>
-        <button class="drawer-close" id="drawer-close" type="button" aria-label="关闭面板">
-          <span data-svg="close"></span>
+        <button class="drawer-close" id="drawer-close" aria-label="关闭面板">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12" />
+          </svg>
         </button>
       </div>
-      <div id="drawer-body"></div>
+      <div class="drawer-body" id="drawer-body"></div>
     </section>
-  </div>
 
-  <!-- Screen-space floating +1 harvest feedback -->
-  <div id="float-layer" aria-hidden="true"></div>
+    <div id="float-layer" aria-hidden="true"></div>
+  </div>
 
   <script type="module" src="src/main.js"></script>
 </body>

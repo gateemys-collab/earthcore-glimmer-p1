@@ -1,12 +1,9 @@
 import * as THREE from 'three';
 import { LAYER_THEMES } from './config.js';
 import { createMaterialLibrary } from './materials.js';
-import { createLayerRegistry } from './layers/registry.js';
-import { layer0SurfacePlugin } from './layers/layer0_surface.js';
-import { layer1RootsPlugin } from './layers/layer1_roots.js';
-import { layer2RiverPlugin } from './layers/layer2_river.js';
-import { createCentralShaft } from './models/shaft.js';
 import { createSkyDome } from './models/atmosphere.js';
+import { createCrossSectionDiorama } from './models/diorama.js';
+import { createCentralShaft } from './models/shaft.js';
 import { createCameraRig } from './camera.js';
 import { createSimulation } from './simulation.js';
 import { createUI } from './ui.js';
@@ -14,7 +11,7 @@ import { createUI } from './ui.js';
 const canvas = document.getElementById('scene-canvas');
 const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
 
-// ---------- RENDERER (ACESFilmic 1.1 + PCFSoftShadowMap + SRGB) ----------
+// ---------- RENDERER (ACESFilmic + PCFSoftShadowMap + SRGB) ----------
 const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: true,
@@ -36,7 +33,7 @@ scene.fog = new THREE.FogExp2(LAYER_THEMES[0].fogHex, LAYER_THEMES[0].fogDensity
 function buildSoftEnvMap() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0xbce3ec);
+  envScene.background = new THREE.Color(0x9bd2e0);
 
   const warmPanel = new THREE.Mesh(
     new THREE.PlaneGeometry(24, 24),
@@ -48,7 +45,7 @@ function buildSoftEnvMap() {
 
   const skyPanel = new THREE.Mesh(
     new THREE.PlaneGeometry(30, 30),
-    new THREE.MeshBasicMaterial({ color: 0x89cde3, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0x7bc7e0, side: THREE.DoubleSide })
   );
   skyPanel.position.set(-14, 18, -10);
   skyPanel.lookAt(0, 0, 0);
@@ -56,7 +53,7 @@ function buildSoftEnvMap() {
 
   const groundPanel = new THREE.Mesh(
     new THREE.PlaneGeometry(36, 36),
-    new THREE.MeshBasicMaterial({ color: 0x5c8057, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0x3b605c, side: THREE.DoubleSide })
   );
   groundPanel.position.set(0, -14, 0);
   groundPanel.rotation.x = -Math.PI / 2;
@@ -68,21 +65,21 @@ function buildSoftEnvMap() {
 }
 
 scene.environment = buildSoftEnvMap();
-scene.environmentIntensity = 0.24;
+scene.environmentIntensity = 0.22;
 
 // ---------- COLORED SHADOW LIGHTING PIPELINE ----------
 const sunLight = new THREE.DirectionalLight(LAYER_THEMES[0].sunColor, LAYER_THEMES[0].sunIntensity);
 sunLight.castShadow = true;
-const shadowRes = isMobile ? 1024 : 2048;
+const shadowRes = isMobile ? 1024 : 1536;
 sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-sunLight.shadow.camera.left = -26;
-sunLight.shadow.camera.right = 26;
-sunLight.shadow.camera.top = 18;
-sunLight.shadow.camera.bottom = -18;
+sunLight.shadow.camera.left = -22;
+sunLight.shadow.camera.right = 22;
+sunLight.shadow.camera.top = 24;
+sunLight.shadow.camera.bottom = -28;
 sunLight.shadow.camera.near = 6;
-sunLight.shadow.camera.far = 88;
-sunLight.shadow.normalBias = 0.032;
-sunLight.shadow.bias = -0.00035;
+sunLight.shadow.camera.far = 96;
+sunLight.shadow.normalBias = 0.035;
+sunLight.shadow.bias = -0.0004;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
@@ -94,29 +91,22 @@ const hemiLight = new THREE.HemisphereLight(
 scene.add(hemiLight);
 
 const rimLight = new THREE.DirectionalLight(LAYER_THEMES[0].rimColor, LAYER_THEMES[0].rimIntensity);
-rimLight.position.set(-18, 14, -16);
+rimLight.position.set(-18, 12, -16);
 scene.add(rimLight);
 
-// ---------- SKY DOME, MATERIALS, LAYER PLUGIN REGISTRY & CENTRAL SHAFT ----------
+// ---------- SKY DOME, MATERIALS, 3-STORY DIORAMA & CONTINUOUS SHAFT ----------
 const skyDome = createSkyDome();
 scene.add(skyDome.mesh);
 
 const mats = createMaterialLibrary();
+const diorama = createCrossSectionDiorama(mats);
+scene.add(diorama.root);
 
-const layerRegistry = createLayerRegistry({ scene, mats });
-layerRegistry.register(layer0SurfacePlugin);
-layerRegistry.register(layer1RootsPlugin);
-layerRegistry.register(layer2RiverPlugin);
-layerRegistry.setOnlyVisible(0);
-
-const shaft = createCentralShaft(mats, layerRegistry);
-shaft.setVisibleLandings((id) => id === 0);
-shaft.setTunnelLightsEnabled(false);
+const shaft = createCentralShaft(mats);
 scene.add(shaft.root);
 
-// ---------- CAMERA RIG & LAYER VISIBILITY CULLING ----------
+// ---------- CAMERA RIG ----------
 let uiRef = null;
-let simRef = null;
 const cameraRig = createCameraRig({
   canvas,
   scene,
@@ -125,22 +115,11 @@ const cameraRig = createCameraRig({
   sunLight,
   hemiLight,
   rimLight,
-  layerRegistry,
-  onBeforeTransition(targetLayerId, fromLayerId) {
-    if (simRef) simRef.clearSelection();
-    layerRegistry.setVisibleBetween(fromLayerId, targetLayerId);
-    shaft.setVisibleLandings((id) => id <= Math.max(fromLayerId, targetLayerId) && id >= Math.min(fromLayerId, targetLayerId));
-    shaft.tunnelGroup.visible = true;
-    shaft.setTunnelLightsEnabled(true);
-    renderer.shadowMap.autoUpdate = false;
-  },
-  onAfterTransition(activeLayerId) {
-    layerRegistry.setOnlyVisible(activeLayerId);
-    shaft.setVisibleLandings((id) => id === activeLayerId);
-    shaft.setTunnelLightsEnabled(activeLayerId < 0);
-    renderer.shadowMap.autoUpdate = true;
-    renderer.shadowMap.needsUpdate = true;
-    if (uiRef) uiRef.render();
+  onActiveLayerChange(layerId, presetKey) {
+    if (uiRef) {
+      uiRef.syncTheme(layerId, presetKey);
+      uiRef.render();
+    }
   },
 });
 
@@ -157,24 +136,23 @@ function projectWorldToScreen(worldPos) {
 
 const sim = createSimulation({
   mats,
-  layerRegistry,
+  diorama,
   shaft,
   onStateChange() {
     if (uiRef) uiRef.render();
   },
-  onFloatingText(worldPos, text, color, layerId) {
-    if (!uiRef || cameraRig.currentLayer !== layerId) return;
+  onFloatingText(worldPos, text, color) {
+    if (!uiRef) return;
     const pt = projectWorldToScreen(worldPos);
     if (pt.visible) {
       uiRef.spawnFloatingPop(pt.x, pt.y, text, color);
     }
   },
 });
-simRef = sim;
 
-uiRef = createUI({ sim, cameraRig, layerRegistry });
+uiRef = createUI({ sim, cameraRig });
 
-// ---------- RAYCASTING (PLOTS, BUILDINGS, CENTRAL SHAFT, CRITTERS & RIVERBOAT) ----------
+// ---------- 3D RAYCASTING ACROSS ALL 3 ALWAYS-VISIBLE FLOORS ----------
 const raycaster = new THREE.Raycaster();
 const pointerNDC = new THREE.Vector2();
 
@@ -182,8 +160,7 @@ function getHitInteractive(clientX, clientY) {
   pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
   pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(pointerNDC, cameraRig.camera);
-  const targets = sim.getInteractiveObjects(cameraRig.currentLayer);
-  const hits = raycaster.intersectObjects(targets, true);
+  const hits = raycaster.intersectObjects(sim.getInteractiveObjects(), true);
   for (const h of hits) {
     if (h.object.userData && h.object.userData.interactive) {
       return h.object.userData.interactive;
@@ -194,7 +171,7 @@ function getHitInteractive(clientX, clientY) {
 
 canvas.addEventListener('pointerup', (e) => {
   if (e.button !== 0 && e.pointerType === 'mouse') return;
-  if (cameraRig.controls.lastDragDistance > 8 || cameraRig.isTransitioning) return;
+  if (cameraRig.controls.lastDragDistance > 8) return;
 
   const hit = getHitInteractive(e.clientX, e.clientY);
   if (!hit) {
@@ -202,7 +179,19 @@ canvas.addEventListener('pointerup', (e) => {
     return;
   }
 
-  if (hit.kind === 'slot') {
+  if (hit.kind === 'cave_light') {
+    sim.interactCaveLight(hit.lightId, true);
+  } else if (hit.kind === 'drift_crate') {
+    sim.salvageDriftCrate(hit.crateId);
+  } else if (hit.kind === 'riverboat') {
+    sim.scoopRiverBoat();
+  } else if (hit.kind === 'critter') {
+    sim.boopCritter(hit.critterId);
+  } else if (hit.kind === 'order_guest') {
+    sim.selectOrder();
+  } else if (hit.kind === 'shaft') {
+    sim.selectShaft();
+  } else if (hit.kind === 'slot') {
     const existing = sim.state.plots[hit.slotId];
     if (existing) {
       sim.harvestSlot(hit.slotId);
@@ -210,17 +199,11 @@ canvas.addEventListener('pointerup', (e) => {
     } else {
       sim.selectSlot(hit.slotId);
     }
-  } else if (hit.kind === 'shaft') {
-    sim.selectShaft();
-  } else if (hit.kind === 'critter') {
-    sim.boopCritter(hit.critterId);
-  } else if (hit.kind === 'riverboat') {
-    sim.scoopRiverBoat();
   }
 });
 
 canvas.addEventListener('pointermove', (e) => {
-  if (e.pointerType !== 'mouse' || cameraRig.isTransitioning) return;
+  if (e.pointerType !== 'mouse') return;
   const hit = getHitInteractive(e.clientX, e.clientY);
   canvas.style.cursor = hit ? 'pointer' : 'grab';
   sim.setHoveredSlot(hit && hit.kind === 'slot' ? hit.slotId : null);
@@ -239,12 +222,11 @@ function animate() {
   requestAnimationFrame(animate);
   const rawDt = clock.getDelta();
   const dt = Math.min(rawDt, 0.05);
-  const camDt = Math.min(rawDt, 0.14);
+  const camDt = Math.min(rawDt, 0.12);
   elapsed += dt;
 
   cameraRig.update(camDt);
-  sim.update(elapsed, dt);
-  layerRegistry.updateVisible(elapsed, dt);
+  sim.update(elapsed, dt, cameraRig.camera);
 
   uiRef.updateLiftIndicator(sim.elevatorNormDepth);
   renderer.render(scene, cameraRig.camera);
@@ -253,40 +235,39 @@ animate();
 
 // Diagnostic & QA hook
 window.__EARTHCORE__ = {
-  switchLayer: (layerId, instant = false) => {
-    if (layerId === -1) sim.markVisitedCavern();
-    if (layerId === -2) sim.markVisitedRiver();
-    cameraRig.switchLayer(layerId, instant);
-    uiRef.syncTheme(layerId);
+  focusPreset: (key, instant = false) => {
+    cameraRig.focusPreset(key, instant);
     uiRef.render();
   },
-  selectSlot: (slotId) => sim.selectSlot(slotId),
-  selectShaft: () => sim.selectShaft(),
-  selectUnlockLayer: (layerId) => sim.selectUnlockLayer(layerId),
-  unlockLayer: (layerId) => {
-    const ok = sim.unlockLayer(layerId);
-    if (ok) {
-      uiRef.rebuildDepthRuler();
-      uiRef.render();
-    }
-    return ok;
+  orbitBy: (dTheta, dY = 0) => {
+    const off = cameraRig.camera.position.clone().sub(cameraRig.controls.target);
+    const sph = new THREE.Spherical().setFromVector3(off);
+    sph.theta += dTheta;
+    cameraRig.controls.target.y = THREE.MathUtils.clamp(cameraRig.controls.target.y + dY, -26.8, 2.2);
+    off.setFromSpherical(sph);
+    cameraRig.camera.position.copy(cameraRig.controls.target).add(off);
+    cameraRig.controls.update();
   },
-  upgradeShaft: () => sim.upgradeShaft(cameraRig.currentLayer),
-  buildOnSlot: (slotId, type) => sim.buildOnSlot(slotId, type),
+  toggleLight: (id) => sim.interactCaveLight(id, false),
+  quickToggleLights: (layerId) => sim.quickToggleLights(layerId),
+  deliverOrder: () => sim.deliverOrder(),
   harvestSlot: (slotId) => sim.harvestSlot(slotId),
-  boopCritter: (critterId) => sim.boopCritter(critterId),
+  buildOnSlot: (slotId, type) => sim.buildOnSlot(slotId, type),
   scoopRiverBoat: () => sim.scoopRiverBoat(),
+  salvageDriftCrate: (id) => sim.salvageDriftCrate(id),
+  selectOrder: () => sim.selectOrder(),
+  selectShaft: () => sim.selectShaft(),
   getStats: () => ({
-    layer: cameraRig.currentLayer,
-    isTransitioning: cameraRig.isTransitioning,
+    activeLayer: cameraRig.currentLayer,
+    activePreset: cameraRig.activePreset,
     cameraY: Number(cameraRig.camera.position.y.toFixed(2)),
     targetY: Number(cameraRig.controls.target.y.toFixed(2)),
+    litCount: sim.getTotalLitCount(),
+    lights: sim.state.lights,
+    isWaterPumping: sim.isWaterPumping(),
+    sunBuffActive: sim.sunBuffActive,
+    ordersCompleted: sim.state.ordersCompleted,
     shaftLevel: sim.state.shaftLevel,
-    riderCount: sim.riderCount,
-    surfaceVisible: layerRegistry.getLayer(0).rootGroup.visible,
-    cavernVisible: layerRegistry.getLayer(-1).rootGroup.visible,
-    riverVisible: layerRegistry.getLayer(-2).rootGroup.visible,
-    unlockedLayers: layerRegistry.getUnlockedLayers().map((l) => l.id),
     resources: { ...sim.state.resources },
     builtCount: Object.keys(sim.state.plots).length,
     drawCalls: renderer.info.render.calls,

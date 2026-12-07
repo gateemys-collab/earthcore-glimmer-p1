@@ -536,10 +536,6 @@ export function createCurioShop(mats) {
   lantern.position.set(-1.26, 1.54, 1.72);
   group.add(lantern);
 
-  const shopLight = new THREE.PointLight(0xffcb78, 2.4, 8.5, 1.6);
-  shopLight.position.set(0, 1.65, 1.75);
-  group.add(shopLight);
-
   return enableShadows(group, true, true);
 }
 
@@ -619,10 +615,6 @@ export function createCampCabin(mats) {
   const chimneyRim = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.56), mats.cobbleWarm);
   chimneyRim.position.set(0.66, 3.55, -0.45);
   group.add(chimneyRim);
-
-  const cabinLight = new THREE.PointLight(0xffc978, 2.0, 7.5, 1.6);
-  cabinLight.position.set(0.45, 1.15, 1.45);
-  group.add(cabinLight);
 
   const step = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.45), mats.woodPale);
   step.position.set(-0.34, 0.24, 1.32);

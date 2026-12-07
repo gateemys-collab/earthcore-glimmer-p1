@@ -1,536 +1,198 @@
 import * as THREE from 'three';
 import {
-  BUILD_PLOTS,
   BUILDINGS,
+  BUILD_PLOTS,
   CAMPFIRE_POS,
-  ELEVATOR_CYCLE_SECONDS,
+  CAVE_LIGHTS,
   INITIAL_STATE,
   INITIAL_STRUCTURES,
-  LAYER_UNLOCK_INFO,
+  LAYER_Y,
   SHAFT_POS,
   SHAFT_UPGRADES,
   STORAGE_KEY,
+  TRAVELER_ORDERS,
 } from './config.js';
-import { createPlotRingTexture } from './textures.js';
-import { createCampCabin, createCurioShop, createLumberCamp } from './models/surface.js';
-import { createMossHollow, createMushroomBed, createRootCollector } from './models/cavern.js';
 import {
-  createBeaverDock,
-  createCrystalMine,
-  createRiverBoatWithBeaver,
-  createWaterwheelMill,
-  sampleRiverCenterZ,
-} from './models/river_cavern.js';
-import {
-  animateResident,
   createBeaverWorker,
   createShroomkin,
   createSurfaceArtisan,
   createSurfaceTraveler,
 } from './models/characters.js';
-import { animateCritter, createGlowSnail, createMossBeetle } from './models/critters.js';
+import { createGlowSnail, createMossBeetle } from './models/critters.js';
+import {
+  createDriftCrate,
+  createFacilityMesh,
+  createOrganicPlotMarker,
+  sampleDioramaRiverZ,
+} from './models/diorama.js';
+import { LADDER_POS } from './models/shaft.js';
 
-function easeOutBack(t) {
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
-}
-
-function smoothstep(t) {
-  const x = Math.max(0, Math.min(1, t));
-  return x * x * (3 - 2 * x);
-}
-
-function cloneDefaultState() {
-  const plots = {};
-  for (const s of INITIAL_STRUCTURES) {
-    plots[s.slotId] = {
-      slotId: s.slotId,
-      layer: s.layer,
-      type: s.type,
-      level: s.level || 1,
+function cloneInitialState() {
+  const s = JSON.parse(JSON.stringify(INITIAL_STATE));
+  s.plots = {};
+  for (const st of INITIAL_STRUCTURES) {
+    s.plots[st.slotId] = {
+      slotId: st.slotId,
+      layer: st.layer,
+      type: st.type,
+      level: st.level || 1,
       fixed: true,
     };
   }
-  for (const p of BUILD_PLOTS) {
-    if (p.starterType) {
-      plots[p.slotId] = {
-        slotId: p.slotId,
-        layer: p.layer,
-        type: p.starterType,
+  for (const pl of BUILD_PLOTS) {
+    if (pl.starterType) {
+      s.plots[pl.slotId] = {
+        slotId: pl.slotId,
+        layer: pl.layer,
+        type: pl.starterType,
         level: 1,
         fixed: false,
       };
     }
   }
-  return {
-    resources: { ...INITIAL_STATE.resources },
-    shaftLevel: INITIAL_STATE.shaftLevel,
-    unlockedLayers: [...INITIAL_STATE.unlockedLayers],
-    elevatorPending: { ...INITIAL_STATE.elevatorPending },
-    plots,
-    manualHarvests: 0,
-    visitedCavern: false,
-    visitedRiver: false,
-  };
+  return s;
 }
 
-function loadSavedState() {
+function loadState() {
+  const base = cloneInitialState();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return cloneDefaultState();
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || !parsed.resources || !parsed.plots) {
-      return cloneDefaultState();
-    }
-    const base = cloneDefaultState();
-    // Ensure any newly introduced starter plots (like -2F crystal_mine) exist cleanly on old saves
-    const mergedPlots = { ...base.plots, ...parsed.plots };
+    if (!raw) return base;
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object') return base;
     return {
-      resources: { ...base.resources, ...parsed.resources },
-      shaftLevel: Math.max(1, Math.min(3, parsed.shaftLevel || 1)),
-      unlockedLayers: Array.isArray(parsed.unlockedLayers) ? parsed.unlockedLayers : [...base.unlockedLayers],
-      elevatorPending: { ...base.elevatorPending, ...(parsed.elevatorPending || {}) },
-      plots: mergedPlots,
-      manualHarvests: parsed.manualHarvests || 0,
-      visitedCavern: Boolean(parsed.visitedCavern),
-      visitedRiver: Boolean(parsed.visitedRiver),
+      ...base,
+      ...saved,
+      resources: { ...base.resources, ...(saved.resources || {}) },
+      lights: { ...base.lights, ...(saved.lights || {}) },
+      plots: { ...base.plots, ...(saved.plots || {}) },
+      elevatorPending: { ...base.elevatorPending, ...(saved.elevatorPending || {}) },
     };
   } catch {
-    return cloneDefaultState();
+    return base;
   }
 }
 
-export function createSimulation({ mats, layerRegistry, shaft, onStateChange, onFloatingText }) {
-  const state = loadSavedState();
+export function createSimulation({ mats, diorama, shaft, onStateChange, onFloatingText }) {
+  const state = loadState();
+  shaft.setUpgradeLevel(state.shaftLevel || 1);
 
-  for (const id of state.unlockedLayers) {
-    layerRegistry.unlockLayer(id);
+  // Sync saved cave light states into 3D fixtures immediately
+  for (const cfg of CAVE_LIGHTS) {
+    const st = state.lights[cfg.id] || { unlocked: false, on: false };
+    state.lights[cfg.id] = st;
+    diorama.caveLights.syncLightState(cfg.id, Boolean(st.on), false);
   }
-  shaft.setUpgradeLevel(state.shaftLevel || 1, false);
-  shaft.syncUnlockedTunnels();
 
-  const interactiveByLayer = new Map();
+  // Interactive objects collected across the ENTIRE 3-story diorama (all 3 layers always pickable!)
+  const interactiveObjects = [shaft.root, diorama.caveLights.group];
   const plotRecords = new Map();
   const residents = [];
   const travelers = [];
   const critters = [];
+  const driftCrates = [];
   let riverBoat = null;
 
-  const ringTexSurface = createPlotRingTexture('255, 244, 214');
-  const ringTexCavern = createPlotRingTexture('164, 238, 212');
-  const ringTexRiver = createPlotRingTexture('152, 234, 250');
-
-  function addInteractive(layerId, obj, meta) {
+  function registerInteractive(obj, meta) {
     obj.traverse((c) => {
-      if (c.isMesh) c.userData.interactive = meta;
+      if (c.isMesh) {
+        c.userData.interactive = meta;
+      }
     });
-    if (!interactiveByLayer.has(layerId)) interactiveByLayer.set(layerId, []);
-    interactiveByLayer.get(layerId).push(obj);
-  }
-
-  for (const layer of layerRegistry.getAllLayers()) {
-    const shObj = shaft.getInteractiveForLayer(layer.id);
-    if (shObj) {
-      if (!interactiveByLayer.has(layer.id)) interactiveByLayer.set(layer.id, []);
-      interactiveByLayer.get(layer.id).push(shObj);
+    if (!interactiveObjects.includes(obj)) {
+      interactiveObjects.push(obj);
     }
   }
 
-  function createBuildingMesh(type) {
-    switch (type) {
-      case 'lumber_camp':
-        return createLumberCamp(mats);
-      case 'curio_shop':
-        return createCurioShop(mats);
-      case 'camp_cabin':
-        return createCampCabin(mats);
-      case 'mushroom_bed':
-        return createMushroomBed(mats);
-      case 'root_collector':
-        return createRootCollector(mats);
-      case 'moss_hollow':
-        return createMossHollow(mats);
-      case 'crystal_mine':
-        return createCrystalMine(mats);
-      case 'waterwheel_mill':
-        return createWaterwheelMill(mats);
-      case 'beaver_dock':
-        return createBeaverDock(mats);
-      default:
-        return new THREE.Group();
-    }
-  }
+  // ---------- MOUNT FIXED LANDMARKS & CURATED BUILD PLOTS ----------
+  const allDefs = [
+    ...INITIAL_STRUCTURES.map((s) => ({ ...s, radius: 2.0 })),
+    ...BUILD_PLOTS.map((p) => ({ ...p, fixed: false })),
+  ];
 
-  function createEmptyPlotVisual(def) {
-    const group = new THREE.Group();
-    group.position.set(def.x, 0, def.z);
-    group.rotation.y = def.rotY || 0;
-
-    const emptyDecor = new THREE.Group();
-
-    const padMat = def.layer === 0 ? mats.plotSoil : def.layer === -1 ? mats.plotSoilCavern : mats.plotSoilRiver;
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(def.radius * 0.78, def.radius * 0.88, 0.09, 10), padMat);
-    pad.position.y = 0.045;
-    pad.receiveShadow = true;
-    emptyDecor.add(pad);
-
-    const flagMat = def.layer === 0 ? mats.cobbleStone : def.layer === -1 ? mats.cavernRockMid : mats.riverSlateMid;
-    for (const [fx, fz, fr] of [[-0.42, 0.25, 0.36], [0.36, -0.3, 0.32], [0.08, 0.45, 0.28]]) {
-      const flag = new THREE.Mesh(new THREE.CylinderGeometry(fr, fr * 1.08, 0.05, 6), flagMat);
-      flag.position.set(fx, 0.09, fz);
-      flag.rotation.y = fx * 2.1;
-      flag.receiveShadow = true;
-      emptyDecor.add(flag);
-    }
-
-    const stoneMatA = def.layer === 0 ? mats.pebbleLight : def.layer === -1 ? mats.cavernRockMid : mats.riverSlateMid;
-    const stoneMatB = def.layer === 0 ? mats.cobbleWarm : def.layer === -1 ? mats.cavernMoss : mats.riverSlateDark;
-    const stoneCount = 11;
-    for (let i = 0; i < stoneCount; i++) {
-      const a = (i / stoneCount) * Math.PI * 2 + def.x * 0.13;
-      const jitterR = def.radius * (0.82 + ((i * 7) % 5) * 0.025);
-      const s = 0.15 + ((i * 11) % 5) * 0.028;
-      const pebble = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(s, 0),
-        i % 3 === 0 ? stoneMatB : stoneMatA
-      );
-      pebble.scale.set(1.22, 0.56, 1.02);
-      pebble.position.set(Math.cos(a) * jitterR, s * 0.36 + 0.02, Math.sin(a) * jitterR);
-      pebble.rotation.set(i * 0.5, a, i * 0.3);
-      pebble.receiveShadow = true;
-      pebble.castShadow = true;
-      emptyDecor.add(pebble);
-    }
-
-    const signGroup = new THREE.Group();
-    signGroup.position.set(def.radius * 0.66, 0.06, def.radius * 0.56);
-    signGroup.rotation.y = -0.35;
-
-    const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.78, 6), mats.woodDark);
-    stake.position.y = 0.39;
-    stake.castShadow = true;
-    signGroup.add(stake);
-
-    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.32, 0.065), mats.woodPale);
-    plank.position.set(0.02, 0.62, 0.02);
-    plank.rotation.z = 0.07;
-    plank.castShadow = true;
-    signGroup.add(plank);
-
-    if (def.layer === -1) {
-      const bead = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 6), mats.lanternGlow);
-      bead.position.set(0, 0.84, 0);
-      signGroup.add(bead);
-    } else if (def.layer === -2) {
-      const bead = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), mats.crystalIce);
-      bead.position.set(0, 0.86, 0);
-      signGroup.add(bead);
-    }
-    emptyDecor.add(signGroup);
-
-    const auraTex = def.layer === 0 ? ringTexSurface : def.layer === -1 ? ringTexCavern : ringTexRiver;
-    const ringMat = new THREE.MeshBasicMaterial({
-      map: auraTex,
-      transparent: true,
-      opacity: def.layer === 0 ? 0.52 : 0.74,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-    });
-    const ringMesh = new THREE.Mesh(new THREE.PlaneGeometry(def.radius * 2.25, def.radius * 2.25), ringMat);
-    ringMesh.rotation.x = -Math.PI / 2;
-    ringMesh.position.y = 0.14;
-    ringMesh.renderOrder = 3;
-    emptyDecor.add(ringMesh);
-
-    group.add(emptyDecor);
-
-    const hitMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(def.radius * 1.05, def.radius * 1.05, 1.5, 8),
-      new THREE.MeshBasicMaterial({ visible: false })
-    );
-    hitMesh.position.y = 0.75;
-    group.add(hitMesh);
-
-    const layerRec = layerRegistry.getLayer(def.layer);
-    if (layerRec) layerRec.contentGroup.add(group);
-
-    addInteractive(def.layer, group, { kind: 'slot', slotId: def.slotId, layer: def.layer });
-
-    return { group, emptyDecor, ringMesh, ringMat, signGroup };
-  }
-
-  function mountBuildingOnRecord(rec, type, animateSpawn = false) {
+  function mountBuildingOnRecord(rec, type, animatePop = false) {
     if (rec.buildingGroup) {
-      rec.padGroup.remove(rec.buildingGroup);
+      rec.root.remove(rec.buildingGroup);
       rec.buildingGroup = null;
     }
-    const mesh = createBuildingMesh(type);
-    mesh.position.y = 0.02;
-    rec.padGroup.add(mesh);
+    const mesh = createFacilityMesh(type, mats);
     rec.buildingGroup = mesh;
-    if (rec.emptyDecor) rec.emptyDecor.visible = false;
+    rec.root.add(mesh);
+    if (rec.marker) rec.marker.visible = false;
 
-    addInteractive(rec.def.layer, mesh, { kind: 'slot', slotId: rec.def.slotId, layer: rec.def.layer });
-
-    if (animateSpawn) {
-      mesh.scale.setScalar(0.01);
-      rec.spawnAnim = { elapsed: 0, duration: 0.52 };
-    } else {
-      mesh.scale.setScalar(1);
-      rec.spawnAnim = null;
+    if (animatePop) {
+      mesh.scale.set(0.05, 0.05, 0.05);
+      rec.popAnim = { elapsed: 0, duration: 0.44 };
     }
+    registerInteractive(rec.root, { kind: 'slot', slotId: rec.def.slotId, layer: rec.def.layer });
   }
 
-  for (const s of INITIAL_STRUCTURES) {
-    const padGroup = new THREE.Group();
-    padGroup.position.set(s.x, 0, s.z);
-    padGroup.rotation.y = s.rotY || 0;
-    const layerRec = layerRegistry.getLayer(s.layer);
-    if (layerRec) layerRec.contentGroup.add(padGroup);
+  for (const def of allDefs) {
+    const root = new THREE.Group();
+    root.position.set(def.x, 0, def.z);
+    root.rotation.y = def.rotY || 0;
+    diorama.layerGroups[def.layer].add(root);
+
+    let marker = null;
+    if (!def.fixed) {
+      marker = createOrganicPlotMarker(def.layer, def.radius || 1.75, mats);
+      root.add(marker);
+    }
 
     const rec = {
-      def: { ...s, radius: 2.3 },
-      padGroup,
-      emptyDecor: null,
-      ringMesh: null,
-      ringMat: null,
-      signGroup: null,
+      def,
+      root,
+      marker,
       buildingGroup: null,
-      spawnAnim: null,
+      popAnim: null,
       bounceAnim: null,
     };
-    plotRecords.set(s.slotId, rec);
-    const saved = state.plots[s.slotId];
-    if (saved) mountBuildingOnRecord(rec, saved.type, false);
-  }
+    plotRecords.set(def.slotId, rec);
 
-  for (const p of BUILD_PLOTS) {
-    const visual = createEmptyPlotVisual(p);
-    const rec = {
-      def: p,
-      padGroup: visual.group,
-      emptyDecor: visual.emptyDecor,
-      ringMesh: visual.ringMesh,
-      ringMat: visual.ringMat,
-      signGroup: visual.signGroup,
-      buildingGroup: null,
-      spawnAnim: null,
-      bounceAnim: null,
-    };
-    plotRecords.set(p.slotId, rec);
-    const saved = state.plots[p.slotId];
-    if (saved) mountBuildingOnRecord(rec, saved.type, false);
-  }
-
-  function getLayerSlotsOfTypes(layerId, types) {
-    const list = [];
-    for (const [slotId, data] of Object.entries(state.plots)) {
-      if (!data || data.layer !== layerId) continue;
-      if (types.includes(data.type)) {
-        const rec = plotRecords.get(slotId);
-        if (rec) list.push({ slotId, data, rec });
-      }
-    }
-    return list;
-  }
-
-  // ---------- AUTONOMOUS RESIDENTS (0F ARTISANS, -1F SHROOMKINS, -2F BEAVERS!) ----------
-  const riders = [];
-
-  function spawnResident(homeLayer, variant) {
-    let mesh;
-    if (homeLayer === 0) mesh = createSurfaceArtisan(mats, variant);
-    else if (homeLayer === -1) mesh = createShroomkin(mats, variant);
-    else mesh = createBeaverWorker(mats, variant);
-
-    const layerRec = layerRegistry.getLayer(homeLayer);
-    layerRec.contentGroup.add(mesh);
-
-    const startX = homeLayer === 0 ? (variant % 2 === 0 ? -5.8 : 5.4) : (variant % 2 === 0 ? -4.2 : 4.2);
-    const startZ = homeLayer === -2 ? 0.6 : 1.6;
-    mesh.position.set(startX, 0.05, startZ);
-
-    const r = {
-      homeLayer,
-      activeLayer: homeLayer,
-      mesh,
-      variant,
-      phase: Math.random() * Math.PI * 2,
-      speed: 2.38 + (variant % 3) * 0.24,
-      mode: 'to_source',
-      timer: 0,
-      moving: true,
-      carrying: false,
-      rideSlotIndex: -1,
-      targetPos: new THREE.Vector3(startX, 0.05, startZ),
-    };
-    pickNextDestination(r);
-    residents.push(r);
-    return r;
-  }
-
-  function pickNextDestination(r) {
-    if (r.homeLayer === 0) {
-      const lumbers = getLayerSlotsOfTypes(0, ['lumber_camp']);
-      const shops = getLayerSlotsOfTypes(0, ['curio_shop']);
-      if (r.mode === 'to_source') {
-        const chosen = lumbers.length ? lumbers[Math.floor(Math.random() * lumbers.length)] : null;
-        if (chosen) r.targetPos.set(chosen.rec.def.x + 1.8, 0.05, chosen.rec.def.z + 1.3);
-        else r.targetPos.set(CAMPFIRE_POS.x + 1.6, 0.05, CAMPFIRE_POS.z);
-        r.carrying = false;
-        r.moving = true;
-      } else if (r.mode === 'to_dropoff') {
-        const goShop = Math.random() > 0.3 && shops.length > 0;
-        if (goShop) {
-          const shop = shops[Math.floor(Math.random() * shops.length)];
-          r.targetPos.set(shop.rec.def.x - 1.9, 0.05, shop.rec.def.z + 1.5);
-        } else {
-          r.targetPos.set(SHAFT_POS.x + (Math.random() - 0.5) * 2.2, 0.05, SHAFT_POS.z + 2.65);
-        }
-        r.carrying = true;
-        r.moving = true;
-      } else {
-        const ang = Math.random() * Math.PI * 2;
-        r.targetPos.set(CAMPFIRE_POS.x + Math.cos(ang) * 1.9, 0.05, CAMPFIRE_POS.z + Math.sin(ang) * 1.7);
-        r.carrying = false;
-        r.moving = true;
-      }
-      return;
-    }
-
-    // Subterranean workers (-1F Shroomkins & -2F Beavers)
-    if (r.mode === 'to_source') {
-      const producerTypes = r.homeLayer === -1 ? ['mushroom_bed', 'root_collector'] : ['crystal_mine', 'waterwheel_mill'];
-      const producers = getLayerSlotsOfTypes(r.homeLayer, producerTypes);
-      if (producers.length) {
-        const chosen = producers[Math.floor(Math.random() * producers.length)];
-        const dirX = chosen.rec.def.x > 0 ? -1.65 : 1.65;
-        r.targetPos.set(chosen.rec.def.x + dirX, 0.05, chosen.rec.def.z + 1.15);
-      } else {
-        r.targetPos.set(-4.5, 0.05, 0.8);
-      }
-      r.carrying = false;
-      r.moving = true;
-    } else if (r.mode === 'to_dropoff') {
-      r.targetPos.set(SHAFT_POS.x + (r.variant % 2 === 0 ? -0.55 : 0.55), 0.05, SHAFT_POS.z + 2.25);
-      r.carrying = true;
-      r.moving = true;
-    } else if (r.mode === 'deliver_surface') {
-      const shops = getLayerSlotsOfTypes(0, ['curio_shop']);
-      const shop = shops.length ? shops[Math.floor(Math.random() * shops.length)] : null;
-      if (shop) r.targetPos.set(shop.rec.def.x - 1.65, 0.05, shop.rec.def.z + 1.65);
-      else r.targetPos.set(8.8, 0.05, 1.8);
-      r.carrying = true;
-      r.moving = true;
-    } else if (r.mode === 'return_to_shaft_0f') {
-      r.targetPos.set(SHAFT_POS.x + (r.variant % 2 === 0 ? -0.55 : 0.55), 0.05, SHAFT_POS.z + 2.25);
-      r.carrying = false;
-      r.moving = true;
-    } else if (r.mode === 'idle_rest') {
-      const homeType = r.homeLayer === -1 ? ['moss_hollow'] : ['beaver_dock'];
-      const homes = getLayerSlotsOfTypes(r.homeLayer, homeType);
-      if (homes.length) {
-        const h = homes[Math.floor(Math.random() * homes.length)];
-        r.targetPos.set(h.rec.def.x, 0.05, h.rec.def.z + 2.15);
-      } else {
-        r.targetPos.set(SHAFT_POS.x + (r.variant % 2 === 0 ? -2.8 : 2.8), 0.05, SHAFT_POS.z + 2.3);
-      }
-      r.carrying = false;
-      r.moving = true;
-    }
-  }
-
-  function boardElevator(r, direction) {
-    const slotX = riders.length === 0 ? -0.45 : 0.45;
-    r.rideSlotIndex = riders.length;
-    riders.push(r);
-    shaft.passengerMount.add(r.mesh);
-    r.mesh.position.set(slotX, 0, 0);
-    r.mesh.rotation.y = 0;
-    r.moving = false;
-    r.mode = direction === 'up' ? 'riding_up' : 'riding_down';
-  }
-
-  function disembarkElevator(r, targetLayerId) {
-    const idx = riders.indexOf(r);
-    if (idx !== -1) riders.splice(idx, 1);
-    const layerRec = layerRegistry.getLayer(targetLayerId);
-    layerRec.contentGroup.add(r.mesh);
-    r.activeLayer = targetLayerId;
-    const exitX = r.rideSlotIndex === 0 ? -0.52 : 0.52;
-    r.mesh.position.set(SHAFT_POS.x + exitX, 0.05, SHAFT_POS.z + 2.15);
-    r.rideSlotIndex = -1;
-    if (targetLayerId === 0) {
-      r.mode = 'deliver_surface';
+    const existing = state.plots[def.slotId];
+    if (existing) {
+      mountBuildingOnRecord(rec, existing.type, false);
     } else {
-      r.mode = Math.random() > 0.55 ? 'idle_rest' : 'to_source';
+      registerInteractive(root, { kind: 'slot', slotId: def.slotId, layer: def.layer });
     }
-    pickNextDestination(r);
   }
 
-  function syncResidents() {
-    const desired0 = 2 + getLayerSlotsOfTypes(0, ['camp_cabin']).length;
-    const desired1 = 2 + getLayerSlotsOfTypes(-1, ['moss_hollow']).length;
-    const desired2 = layerRegistry.isUnlocked(-2) ? 1 + getLayerSlotsOfTypes(-2, ['beaver_dock']).length : 0;
-
-    const current0 = residents.filter((r) => r.homeLayer === 0).length;
-    const current1 = residents.filter((r) => r.homeLayer === -1).length;
-    const current2 = residents.filter((r) => r.homeLayer === -2).length;
-
-    for (let i = current0; i < desired0; i++) spawnResident(0, i);
-    for (let i = current1; i < desired1; i++) spawnResident(-1, i);
-    for (let i = current2; i < desired2; i++) spawnResident(-2, i);
-  }
-  syncResidents();
-
-  // ---------- 0F VISITING SURFACE TRAVELERS ----------
+  // ---------- 0F VISITING SURFACE TRAVELERS (CLICKABLE FOR CROSS-LAYER ORDERS!) ----------
   function spawnTravelers() {
-    const layer0 = layerRegistry.getLayer(0);
-    const entries = [
-      { startX: -14.8, startZ: 3.4, exitX: 15.2, exitZ: 4.8 },
-      { startX: 15.0, startZ: 4.6, exitX: -15.2, exitZ: 3.6 },
+    const layer0 = diorama.layerGroups[0];
+    const specs = [
+      { variant: 0, x: 4.2, z: 2.5, targetX: 5.4, targetZ: 2.1 },
+      { variant: 1, x: -0.6, z: 4.5, targetX: -1.4, targetZ: 4.2 },
     ];
-    entries.forEach((cfg, idx) => {
-      const mesh = createSurfaceTraveler(mats, idx);
-      layer0.contentGroup.add(mesh);
-      mesh.position.set(idx === 0 ? -6.2 : 12.6, 0.05, idx === 0 ? 4.8 : 3.2);
+    specs.forEach((s, idx) => {
+      const mesh = createSurfaceTraveler(mats, s.variant);
+      mesh.position.set(s.x, 0.04, s.z);
+      layer0.add(mesh);
+      registerInteractive(mesh, { kind: 'order_guest', guestIdx: idx, layer: 0 });
       travelers.push({
         mesh,
-        variant: idx,
-        phase: idx * 2.4,
-        speed: 1.95 + idx * 0.15,
-        mode: idx === 0 ? 'to_campfire' : 'to_shop',
-        timer: 0,
-        moving: true,
-        carrying: false,
-        entryPos: new THREE.Vector3(cfg.startX, 0.05, cfg.startZ),
-        exitPos: new THREE.Vector3(cfg.exitX, 0.05, cfg.exitZ),
-        targetPos: new THREE.Vector3(
-          idx === 0 ? CAMPFIRE_POS.x + 1.8 : 9.4,
-          0.05,
-          idx === 0 ? CAMPFIRE_POS.z + 1.6 : 2.3
-        ),
+        phase: idx * 2.1,
+        speed: 1.05,
+        pauseTimer: 1.5 + idx * 1.4,
+        moving: false,
+        targetPos: new THREE.Vector3(s.targetX, 0.04, s.targetZ),
       });
     });
   }
   spawnTravelers();
 
   // ---------- -1F CRITTERS (GLOW SNAILS & MOSS BEETLES) ----------
-  function spawnCavernCritters() {
-    const layer1 = layerRegistry.getLayer(-1);
+  function spawnCritters() {
+    const layer1 = diorama.layerGroups['-1'];
     const specs = [
-      { kind: 'snail', variant: 0, x: -1.6, z: 4.6, homeX: -1.5, homeZ: 4.8, radius: 2.8, speed: 0.42 },
-      { kind: 'snail', variant: 1, x: 6.2, z: 4.4, homeX: 5.8, homeZ: 4.5, radius: 2.6, speed: 0.38 },
-      { kind: 'beetle', variant: 0, x: -8.2, z: -0.6, homeX: -8.0, homeZ: -0.4, radius: 3.2, speed: 0.82 },
-      { kind: 'beetle', variant: 1, x: 8.4, z: -0.8, homeX: 8.2, homeZ: -0.6, radius: 3.0, speed: 0.78 },
+      { kind: 'snail', variant: 0, x: -2.2, z: 4.2, homeX: -2.4, homeZ: 4.0, radius: 2.2, speed: 0.42 },
+      { kind: 'snail', variant: 1, x: 4.8, z: 4.4, homeX: 4.6, homeZ: 4.0, radius: 2.0, speed: 0.38 },
+      { kind: 'beetle', variant: 0, x: -5.4, z: 1.8, homeX: -5.4, homeZ: 1.8, radius: 2.4, speed: 0.8 },
     ];
     specs.forEach((s, idx) => {
       const mesh = s.kind === 'snail' ? createGlowSnail(mats, s.variant) : createMossBeetle(mats, s.variant);
       mesh.position.set(s.x, 0.04, s.z);
-      layer1.contentGroup.add(mesh);
-
+      layer1.add(mesh);
       const agent = {
         id: `critter_${idx}`,
         layer: -1,
@@ -539,55 +201,136 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
         homeZ: s.homeZ,
         radius: s.radius,
         speed: s.speed,
-        phase: idx * 1.9,
+        phase: idx * 1.8,
         moving: true,
         timer: 0,
         cooldown: 0,
         boopAnim: null,
-        targetPos: new THREE.Vector3(s.x + 1.2, 0.04, s.z - 0.8),
+        targetPos: new THREE.Vector3(s.x + 1.1, 0.04, s.z - 0.6),
       };
-      addInteractive(-1, mesh, { kind: 'critter', critterId: agent.id, layer: -1 });
+      registerInteractive(mesh, { kind: 'critter', critterId: agent.id, layer: -1 });
       critters.push(agent);
     });
   }
-  spawnCavernCritters();
+  spawnCritters();
 
-  // ---------- -2F PATROLLING WOODEN RIVERBOAT + BEAVER CAPTAIN ----------
-  function ensureRiverBoat() {
-    if (riverBoat) return;
-    const layer2 = layerRegistry.getLayer(-2);
-    if (!layer2) return;
-    const mesh = createRiverBoatWithBeaver(mats);
-    mesh.position.set(-5.5, -0.1, sampleRiverCenterZ(-5.5));
-    layer2.contentGroup.add(mesh);
-    addInteractive(-2, mesh, { kind: 'riverboat', layer: -2 });
+  // ---------- -2F RIVERBOAT + FLOATING CLICKABLE DRIFT CRATES ----------
+  function spawnRiverActors() {
+    const layer2 = diorama.layerGroups['-2'];
+    const boatMesh = diorama.createRiverBoat();
+    boatMesh.position.set(-4.8, 0.04, sampleDioramaRiverZ(-4.8));
+    layer2.add(boatMesh);
+    registerInteractive(boatMesh, { kind: 'riverboat', layer: -2 });
     riverBoat = {
-      mesh,
-      x: -5.5,
+      mesh: boatMesh,
+      x: -4.8,
       dir: 1,
-      speed: 2.1,
+      speed: 2.0,
       rockAnim: null,
       cooldown: 0,
     };
-  }
-  ensureRiverBoat();
 
-  // ---------- ECONOMY, MULTI-FLOOR ELEVATOR & UNLOCK LOOP ----------
+    // 3 Glowing Drift Crates floating downstream along the cerulean river for active "暗河打捞"!
+    for (let i = 0; i < 3; i++) {
+      const crateMesh = createDriftCrate(mats);
+      const startX = -10.5 + i * 7.2;
+      crateMesh.position.set(startX, 0.04, sampleDioramaRiverZ(startX));
+      layer2.add(crateMesh);
+      const crate = {
+        id: `drift_${i}`,
+        mesh: crateMesh,
+        x: startX,
+        speed: 1.15 + i * 0.14,
+        phase: i * 2.1,
+        respawnTimer: 0,
+      };
+      registerInteractive(crateMesh, { kind: 'drift_crate', crateId: crate.id, layer: -2 });
+      driftCrates.push(crate);
+    }
+  }
+  spawnRiverActors();
+
+  // ---------- RESIDENTS (SURFACE CAMPERS + REAL LADDER-CLIMBING SHROOMKIN & BEAVERS!) ----------
+  function syncResidents() {
+    const built = Object.values(state.plots);
+    const wantSurface = 1 + built.filter((b) => b.type === 'camp_cabin').length;
+    const wantShroom = 1 + built.filter((b) => b.type === 'moss_hollow').length;
+    const wantBeaver = 1 + built.filter((b) => b.type === 'beaver_dock').length;
+
+    const countOf = (kind) => residents.filter((r) => r.kind === kind).length;
+
+    while (countOf('surface') < wantSurface) {
+      const idx = countOf('surface');
+      const mesh = createSurfaceArtisan(mats, idx);
+      mesh.position.set(-1.5 + idx * 2.2, 0.04, 2.2);
+      diorama.root.add(mesh);
+      residents.push({
+        kind: 'surface',
+        homeLayer: 0,
+        mesh,
+        mode: 'wander',
+        targetPos: new THREE.Vector3(3.4, 0.04, 1.8),
+        timer: 0.8 + idx,
+        speed: 1.45,
+        phase: idx * 1.7,
+        climbGoalY: 0,
+      });
+    }
+
+    while (countOf('shroomkin') < wantShroom) {
+      const idx = countOf('shroomkin');
+      const mesh = createShroomkin(mats, idx);
+      mesh.position.set(3.2 - idx * 2.1, LAYER_Y['-1'] + 0.04, 1.8);
+      diorama.root.add(mesh);
+      residents.push({
+        kind: 'shroomkin',
+        homeLayer: -1,
+        mesh,
+        mode: idx === 0 ? 'to_ladder_up' : 'wander',
+        targetPos: new THREE.Vector3(LADDER_POS.x, LAYER_Y['-1'] + 0.04, LADDER_POS.z + 0.5),
+        timer: 1.0 + idx * 1.4,
+        speed: 1.55,
+        climbSpeed: 2.55,
+        phase: idx * 2.3,
+        climbGoalY: LAYER_Y[0] + 0.04,
+      });
+    }
+
+    while (countOf('beaver') < wantBeaver) {
+      const idx = countOf('beaver');
+      const mesh = createBeaverWorker(mats, idx);
+      mesh.position.set(-4.2 + idx * 2.4, LAYER_Y['-2'] + 0.04, -1.2);
+      diorama.root.add(mesh);
+      residents.push({
+        kind: 'beaver',
+        homeLayer: -2,
+        mesh,
+        mode: idx === 0 ? 'to_ladder_up' : 'wander',
+        targetPos: new THREE.Vector3(LADDER_POS.x, LAYER_Y['-2'] + 0.04, LADDER_POS.z + 0.5),
+        timer: 1.6 + idx * 1.5,
+        speed: 1.5,
+        climbSpeed: 2.4,
+        phase: idx * 1.9 + 0.7,
+        climbGoalY: LAYER_Y[0] + 0.04,
+      });
+    }
+  }
+  syncResidents();
+
+  // ---------- SYNERGY & ECONOMY HELPERS ----------
   let selectedTarget = null;
   let hoveredSlotId = null;
   let saveTimer = 0;
   let prodAccum = { wood: 0, mushroom: 0, sap: 0, gold: 0, crystal: 0 };
-  let elevatorTimer = 2.0;
-  let elevatorDockedLayer = 0; // null when moving, or layerId when docked
-  let elevatorHasCargo = false;
-  let elevatorCarry = { mushroom: 0, sap: 0, crystal: 0 };
   let elevatorNormDepth = 0;
+  let elevatorPhase = 0;
+  let elevatorHasCargo = true;
 
   function saveState() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // ignore quota errors
+      // ignore storage quota errors
     }
   }
 
@@ -595,31 +338,31 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     return SHAFT_UPGRADES[state.shaftLevel || 1] || SHAFT_UPGRADES[1];
   }
 
-  function getEfficiencyMultiplier(layerId) {
-    if (layerId === 0) {
-      const h = getLayerSlotsOfTypes(0, ['camp_cabin']);
-      return 1 + h.reduce((s, x) => s + (x.data.level || 1), 0) * 0.15;
-    }
-    if (layerId === -1) {
-      const h = getLayerSlotsOfTypes(-1, ['moss_hollow']);
-      return 1 + h.reduce((s, x) => s + (x.data.level || 1), 0) * 0.15;
-    }
-    if (layerId === -2) {
-      const w = getLayerSlotsOfTypes(-2, ['waterwheel_mill']);
-      return 1 + w.reduce((s, x) => s + (x.data.level || 1), 0) * 0.2;
-    }
-    return 1;
+  function isWaterPumping() {
+    return Object.values(state.plots).some((p) => p && p.type === 'waterwheel_pump');
   }
 
-  function getUpgradeCost(type, currentLevel) {
-    const def = BUILDINGS[type];
-    if (!def || !def.upgradeBase) return null;
-    const mult = Math.pow(1.55, currentLevel - 1);
-    const cost = {};
-    for (const [k, v] of Object.entries(def.upgradeBase)) {
-      cost[k] = Math.round(v * mult);
-    }
-    return cost;
+  function hasSunGreenhouse() {
+    return Object.values(state.plots).some((p) => p && p.type === 'sun_greenhouse');
+  }
+
+  function getLitCountForLayer(layerId) {
+    return CAVE_LIGHTS.filter((c) => c.layer === layerId && state.lights[c.id]?.on).length;
+  }
+
+  function getTotalLitCount() {
+    return CAVE_LIGHTS.filter((c) => state.lights[c.id]?.on).length;
+  }
+
+  function getLayerLightMultiplier(layerId) {
+    if (layerId === 0) return 1.0;
+    const lit = getLitCountForLayer(layerId);
+    return lit === 0 ? 0.55 : 1.0 + lit * 0.35;
+  }
+
+  function getActiveOrder() {
+    const idx = (state.orderIndex || 0) % TRAVELER_ORDERS.length;
+    return TRAVELER_ORDERS[idx];
   }
 
   function canAfford(cost) {
@@ -636,35 +379,140 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     }
   }
 
-  function emitFloatAtWorld(worldPos, text, color, layerId) {
-    if (onFloatingText) onFloatingText(worldPos, text, color, layerId);
+  function emitFloat(worldPos, text, color = '#fff0c4') {
+    if (onFloatingText) onFloatingText(worldPos, text, color);
   }
 
   function emitFloatAtSlot(slotId, text, color) {
     const rec = plotRecords.get(slotId);
     if (!rec) return;
-    const layerRec = layerRegistry.getLayer(rec.def.layer);
-    const worldPos = new THREE.Vector3(rec.def.x, layerRec.y + 2.6, rec.def.z);
-    emitFloatAtWorld(worldPos, text, color, rec.def.layer);
+    emitFloat(new THREE.Vector3(rec.def.x, LAYER_Y[rec.def.layer] + 2.6, rec.def.z), text, color);
   }
 
-  function unlockLayer(layerId) {
-    const info = LAYER_UNLOCK_INFO[layerId];
-    if (!info || layerRegistry.isUnlocked(layerId)) return false;
-    if (!canAfford(info.cost)) return false;
+  function getUpgradeCost(type, currentLevel) {
+    const def = BUILDINGS[type];
+    if (!def || !def.upgradeBase) return null;
+    const mult = Math.pow(1.55, currentLevel - 1);
+    const cost = {};
+    for (const [k, v] of Object.entries(def.upgradeBase)) {
+      cost[k] = Math.round(v * mult);
+    }
+    return cost;
+  }
 
-    spend(info.cost);
-    if (!state.unlockedLayers.includes(layerId)) {
-      state.unlockedLayers.push(layerId);
+  // ---------- PLAYER INTERACTIONS ----------
+
+  /**
+   * Switch a cave light ON / OFF (or kindle it on first click if affordable!).
+   */
+  function interactCaveLight(lightId, openDrawerIfCantAfford = true) {
+    const cfg = CAVE_LIGHTS.find((c) => c.id === lightId);
+    if (!cfg) return false;
+    const st = state.lights[lightId] || { unlocked: false, on: false };
+    state.lights[lightId] = st;
+
+    if (!st.unlocked) {
+      if (!canAfford(cfg.unlockCost)) {
+        if (openDrawerIfCantAfford) {
+          selectedTarget = { kind: 'cave_light', lightId };
+          if (onStateChange) onStateChange();
+        }
+        return false;
+      }
+      spend(cfg.unlockCost);
+      st.unlocked = true;
+      st.on = true;
+      diorama.caveLights.syncLightState(lightId, true, true);
+      emitFloat(
+        new THREE.Vector3(cfg.pos[0], cfg.pos[1] + 0.8, cfg.pos[2]),
+        `点亮 ${cfg.name}！`,
+        cfg.style === 'cyan' ? '#9cf4ff' : '#ffe29c'
+      );
+      if (selectedTarget && selectedTarget.kind === 'cave_light' && selectedTarget.lightId === lightId) {
+        selectedTarget = null;
+      }
+      saveState();
+      if (onStateChange) onStateChange();
+      return true;
     }
-    layerRegistry.unlockLayer(layerId);
-    shaft.syncUnlockedTunnels();
-    if (layerId === -2) {
-      state.visitedRiver = true;
-      state.resources.crystal = Math.max(state.resources.crystal || 0, 2);
+
+    // Already unlocked: freely toggle ON / OFF so player can enjoy switching cave lights!
+    st.on = !st.on;
+    diorama.caveLights.syncLightState(lightId, st.on, st.on);
+    emitFloat(
+      new THREE.Vector3(cfg.pos[0], cfg.pos[1] + 0.8, cfg.pos[2]),
+      st.on ? `${cfg.name} · 已开灯` : `${cfg.name} · 已关灯`,
+      st.on ? (cfg.style === 'cyan' ? '#9cf4ff' : '#ffe29c') : '#b8cbd0'
+    );
+    saveState();
+    if (onStateChange) onStateChange();
+    return true;
+  }
+
+  /**
+   * Quick HUD light switch: toggles or kindles lamps on the active underground layer (or all caves in overview).
+   */
+  function quickToggleLights(layerId) {
+    const targetLights =
+      layerId === 0 ? CAVE_LIGHTS : CAVE_LIGHTS.filter((c) => c.layer === layerId);
+
+    // 1. If any affordable locked lamp exists, kindle the first one immediately!
+    const nextAffordable = targetLights.find(
+      (c) => !state.lights[c.id]?.unlocked && canAfford(c.unlockCost)
+    );
+    if (nextAffordable) {
+      return interactCaveLight(nextAffordable.id, false);
     }
-    syncResidents();
-    ensureRiverBoat();
+
+    // 2. Otherwise toggle all unlocked lamps in targetLights ON (if any off) or OFF (if all on)
+    const unlocked = targetLights.filter((c) => state.lights[c.id]?.unlocked);
+    if (unlocked.length > 0) {
+      const anyOff = unlocked.some((c) => !state.lights[c.id].on);
+      for (const c of unlocked) {
+        state.lights[c.id].on = anyOff;
+        diorama.caveLights.syncLightState(c.id, anyOff, anyOff);
+      }
+      const first = unlocked[0];
+      emitFloat(
+        new THREE.Vector3(first.pos[0], first.pos[1] + 0.8, first.pos[2]),
+        anyOff ? '洞窟照明 · 全部开启' : '洞窟照明 · 全部关闭',
+        anyOff ? '#ffe29c' : '#b8cbd0'
+      );
+      saveState();
+      if (onStateChange) onStateChange();
+      return true;
+    }
+
+    // 3. No unlocked & cannot afford next: open unlock drawer for the first locked lamp
+    if (targetLights[0]) {
+      selectedTarget = { kind: 'cave_light', lightId: targetLights[0].id };
+      if (onStateChange) onStateChange();
+    }
+    return false;
+  }
+
+  /**
+   * Deliver current Surface Traveler cross-layer order!
+   */
+  function deliverOrder() {
+    const order = getActiveOrder();
+    if (!order || !canAfford(order.req)) return false;
+
+    spend(order.req);
+    const cabinBonus = 1 + Object.values(state.plots).filter((p) => p.type === 'camp_cabin').length * 0.2;
+    const goldGain = Math.round(order.rewardGold * cabinBonus);
+    state.resources.gold = (state.resources.gold || 0) + goldGain;
+    if (order.rewardSap) {
+      state.resources.sap = (state.resources.sap || 0) + order.rewardSap;
+    }
+    state.orderIndex = ((state.orderIndex || 0) + 1) % TRAVELER_ORDERS.length;
+    state.ordersCompleted = (state.ordersCompleted || 0) + 1;
+
+    emitFloat(
+      new THREE.Vector3(5.2, 2.4, 2.2),
+      `订单交付！+${goldGain} 金币${order.rewardSap ? ` +${order.rewardSap} 树汁` : ''}`,
+      '#ffe17a'
+    );
     saveState();
     if (onStateChange) onStateChange();
     return true;
@@ -688,7 +536,13 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
 
     mountBuildingOnRecord(rec, type, true);
     syncResidents();
-    emitFloatAtSlot(slotId, `建成 ${def.name}`, '#f2d07b');
+
+    if (type === 'waterwheel_pump') {
+      emitFloatAtSlot(slotId, '水力启动！净水泵向 -1F · 菌菇 ×2', '#8ef2ff');
+    } else {
+      emitFloatAtSlot(slotId, `建成 ${def.name}`, '#f5d47a');
+    }
+
     saveState();
     if (onStateChange) onStateChange();
     return true;
@@ -710,22 +564,16 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     return true;
   }
 
-  function upgradeShaft(currentLayerId = 0) {
+  function upgradeShaft() {
     const cur = getShaftConfig();
     if (!cur.nextCost || !canAfford(cur.nextCost)) return false;
 
     spend(cur.nextCost);
     state.shaftLevel = Math.min(3, (state.shaftLevel || 1) + 1);
-    shaft.setUpgradeLevel(state.shaftLevel, true);
+    shaft.setUpgradeLevel(state.shaftLevel);
 
     const nextCfg = getShaftConfig();
-    const layerRec = layerRegistry.getLayer(currentLayerId);
-    emitFloatAtWorld(
-      new THREE.Vector3(SHAFT_POS.x, (layerRec ? layerRec.y : 0) + 4.8, SHAFT_POS.z),
-      `竖井升级 · ${nextCfg.name}`,
-      '#ffe28a',
-      currentLayerId
-    );
+    emitFloat(new THREE.Vector3(SHAFT_POS.x, 4.2, SHAFT_POS.z), `竖井升级 · ${nextCfg.name}`, '#ffe28a');
     saveState();
     if (onStateChange) onStateChange();
     return true;
@@ -740,12 +588,17 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
 
     const amount = (def.clickYield || 1) * (slot.level || 1);
     state.resources[def.produces] = (state.resources[def.produces] || 0) + amount;
-    state.manualHarvests += 1;
     rec.bounceAnim = { elapsed: 0, duration: 0.28 };
 
-    const labelMap = { wood: '木材', mushroom: '荧光菌', sap: '树汁', gold: '金币', crystal: '水晶' };
-    const colorMap = { wood: '#e7c18c', mushroom: '#8be8cc', sap: '#ffcb72', gold: '#ffd66b', crystal: '#8be8ff' };
-    emitFloatAtSlot(slotId, `+${amount} ${labelMap[def.produces]}`, colorMap[def.produces]);
+    // Clicking 0F Sun Mother Tree triggers 20s Sunlight Root Nourishment buff for -1F!
+    if (slot.type === 'sun_tree') {
+      state.sunBuffTimer = 20;
+      emitFloatAtSlot(slotId, `+${amount} 木材 · 阳光滋养 -1F 树根！`, '#ffe58f');
+    } else {
+      const labelMap = { wood: '木材', mushroom: '荧光菌', sap: '树汁', gold: '金币', crystal: '水晶' };
+      const colorMap = { wood: '#e7c18c', mushroom: '#8be8cc', sap: '#ffcb72', gold: '#ffd66b', crystal: '#8be8ff' };
+      emitFloatAtSlot(slotId, `+${amount} ${labelMap[def.produces]}`, colorMap[def.produces]);
+    }
 
     saveState();
     if (onStateChange) onStateChange();
@@ -755,20 +608,17 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
   function boopCritter(critterId) {
     const agent = critters.find((c) => c.id === critterId);
     if (!agent) return false;
-    agent.boopAnim = { elapsed: 0, duration: 0.48 };
+    agent.boopAnim = { elapsed: 0, duration: 0.45 };
     const meta = agent.mesh.userData.critter;
     if (agent.cooldown <= 0 && meta) {
-      agent.cooldown = 4.0;
+      agent.cooldown = 3.5;
       const res = meta.yieldResource;
       state.resources[res] = (state.resources[res] || 0) + 1;
-      const layerRec = layerRegistry.getLayer(agent.layer);
       const label = res === 'mushroom' ? '荧光菌' : '树汁';
-      const color = res === 'mushroom' ? '#95f0d4' : '#ffcf7d';
-      emitFloatAtWorld(
-        new THREE.Vector3(agent.mesh.position.x, layerRec.y + 1.25, agent.mesh.position.z),
+      emitFloat(
+        new THREE.Vector3(agent.mesh.position.x, LAYER_Y['-1'] + 1.3, agent.mesh.position.z),
         `${meta.name} +1 ${label}`,
-        color,
-        agent.layer
+        res === 'mushroom' ? '#95f0d4' : '#ffcf7d'
       );
       saveState();
       if (onStateChange) onStateChange();
@@ -778,20 +628,45 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
 
   function scoopRiverBoat() {
     if (!riverBoat) return false;
-    riverBoat.rockAnim = { elapsed: 0, duration: 0.52 };
-    const layer2 = layerRegistry.getLayer(-2);
+    riverBoat.rockAnim = { elapsed: 0, duration: 0.5 };
     if (riverBoat.cooldown <= 0) {
-      riverBoat.cooldown = 3.5;
-      state.resources.crystal = (state.resources.crystal || 0) + 1;
-      emitFloatAtWorld(
-        new THREE.Vector3(riverBoat.mesh.position.x, layer2.y + 1.75, riverBoat.mesh.position.z),
-        '暗河打捞 +1 水晶',
-        '#8eeeff',
-        -2
+      riverBoat.cooldown = 3.0;
+      const litBonus = getLitCountForLayer(-2) > 0 ? 1 : 0;
+      const gain = 1 + litBonus;
+      state.resources.crystal = (state.resources.crystal || 0) + gain;
+      state.riverScoops = (state.riverScoops || 0) + 1;
+      emitFloat(
+        new THREE.Vector3(riverBoat.mesh.position.x, LAYER_Y['-2'] + 1.8, riverBoat.mesh.position.z),
+        `河狸船打捞 +${gain} 水晶`,
+        '#94f0ff'
       );
       saveState();
       if (onStateChange) onStateChange();
     }
+    return true;
+  }
+
+  function salvageDriftCrate(crateId) {
+    const cr = driftCrates.find((c) => c.id === crateId);
+    if (!cr || cr.respawnTimer > 0) return false;
+
+    const lit = getLitCountForLayer(-2) > 0;
+    const crystalGain = lit ? 2 : 1;
+    const goldGain = lit ? 5 : 2;
+    state.resources.crystal = (state.resources.crystal || 0) + crystalGain;
+    state.resources.gold = (state.resources.gold || 0) + goldGain;
+    state.riverScoops = (state.riverScoops || 0) + 1;
+
+    emitFloat(
+      new THREE.Vector3(cr.mesh.position.x, LAYER_Y['-2'] + 1.4, cr.mesh.position.z),
+      `暗河捞宝 +${crystalGain} 水晶 +${goldGain} 金币`,
+      '#94f0ff'
+    );
+
+    cr.mesh.visible = false;
+    cr.respawnTimer = 4.5;
+    saveState();
+    if (onStateChange) onStateChange();
     return true;
   }
 
@@ -805,8 +680,13 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     if (onStateChange) onStateChange();
   }
 
-  function selectUnlockLayer(layerId) {
-    selectedTarget = { kind: 'unlock_layer', layerId };
+  function selectCaveLight(lightId) {
+    selectedTarget = { kind: 'cave_light', lightId };
+    if (onStateChange) onStateChange();
+  }
+
+  function selectOrder() {
+    selectedTarget = { kind: 'order' };
     if (onStateChange) onStateChange();
   }
 
@@ -815,436 +695,343 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
     if (onStateChange) onStateChange();
   }
 
-  function markVisitedCavern() {
-    if (!state.visitedCavern) {
-      state.visitedCavern = true;
-      saveState();
-      if (onStateChange) onStateChange();
-    }
-  }
-
-  function markVisitedRiver() {
-    if (!state.visitedRiver) {
-      state.visitedRiver = true;
-      saveState();
-      if (onStateChange) onStateChange();
-    }
-  }
-
   function resetProgress() {
-    localStorage.removeItem(STORAGE_KEY);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
     window.location.reload();
   }
 
-  function handleElevatorDockArrival(dockLayerId) {
-    const cfg = getShaftConfig();
-    if (dockLayerId === 0) {
-      for (const r of [...riders]) {
-        if (r.mode === 'riding_up') disembarkElevator(r, 0);
-      }
-      if (elevatorHasCargo) {
-        const shopCount = Math.max(1, getLayerSlotsOfTypes(0, ['curio_shop']).length);
-        const goldEarned = Math.round(
-          (elevatorCarry.mushroom * 2 + elevatorCarry.sap * 4 + elevatorCarry.crystal * 7) *
-            (0.9 + shopCount * 0.2) *
-            cfg.valueMult
-        );
-        if (goldEarned > 0) {
-          state.resources.gold += goldEarned;
-          emitFloatAtWorld(
-            new THREE.Vector3(SHAFT_POS.x, 4.4, SHAFT_POS.z),
-            `升降梯结算 +${goldEarned} 金币`,
-            '#ffe07d',
-            0
-          );
-          if (onStateChange) onStateChange();
-        }
-        elevatorCarry = { mushroom: 0, sap: 0, crystal: 0 };
-        elevatorHasCargo = false;
-      }
-    } else {
-      // Underground floor dock (-1F or -2F)
-      for (const r of [...riders]) {
-        if (r.mode === 'riding_down' && r.homeLayer === dockLayerId) {
-          disembarkElevator(r, dockLayerId);
-        }
-      }
-      if (dockLayerId === -1) {
-        const mLoad = Math.max(1, Math.min(8, Math.floor((state.elevatorPending.mushroom || 0) + 1)));
-        const sLoad = Math.min(6, Math.floor(state.elevatorPending.sap || 0));
-        state.elevatorPending.mushroom = Math.max(0, (state.elevatorPending.mushroom || 0) - mLoad);
-        state.elevatorPending.sap = Math.max(0, (state.elevatorPending.sap || 0) - sLoad);
-        elevatorCarry.mushroom += mLoad;
-        elevatorCarry.sap += sLoad;
-        if (mLoad + sLoad > 0) elevatorHasCargo = true;
-      } else if (dockLayerId === -2) {
-        const cLoad = Math.max(1, Math.min(6, Math.floor((state.elevatorPending.crystal || 0) + 1)));
-        state.elevatorPending.crystal = Math.max(0, (state.elevatorPending.crystal || 0) - cLoad);
-        elevatorCarry.crystal += cLoad;
-        if (cLoad > 0) elevatorHasCargo = true;
-      }
-    }
-  }
-
-  function updateElevator(dt) {
-    const cfg = getShaftConfig();
-    const unlocked = layerRegistry.getUnlockedLayers();
-    const deepestId = unlocked[unlocked.length - 1].id;
-    const isThreeFloor = deepestId <= -2;
-
-    const cycleLen = (isThreeFloor ? 21 : ELEVATOR_CYCLE_SECONDS) / cfg.speedMult;
-    elevatorTimer = (elevatorTimer + dt) % cycleLen;
-    const u = elevatorTimer / cycleLen; // [0..1]
-
-    let nextDock = null;
-    if (!isThreeFloor) {
-      // 2-floor cycle: 0F <-> -1F
-      if (u < 0.25) {
-        nextDock = 0;
-        elevatorNormDepth = 0;
-      } else if (u < 0.5) {
-        elevatorNormDepth = smoothstep((u - 0.25) / 0.25);
-      } else if (u < 0.75) {
-        nextDock = -1;
-        elevatorNormDepth = 1;
-      } else {
-        elevatorNormDepth = 1 - smoothstep((u - 0.75) / 0.25);
-      }
-    } else {
-      // 3-floor cycle: 0F -> -1F -> -2F -> 0F
-      if (u < 0.16) {
-        nextDock = 0;
-        elevatorNormDepth = 0;
-      } else if (u < 0.30) {
-        elevatorNormDepth = smoothstep((u - 0.16) / 0.14) * 0.5;
-      } else if (u < 0.44) {
-        nextDock = -1;
-        elevatorNormDepth = 0.5;
-      } else if (u < 0.58) {
-        elevatorNormDepth = 0.5 + smoothstep((u - 0.44) / 0.14) * 0.5;
-      } else if (u < 0.74) {
-        nextDock = -2;
-        elevatorNormDepth = 1;
-      } else {
-        elevatorNormDepth = 1 - smoothstep((u - 0.74) / 0.26);
-      }
-    }
-
-    if (nextDock !== null && nextDock !== elevatorDockedLayer) {
-      handleElevatorDockArrival(nextDock);
-    }
-    elevatorDockedLayer = nextDock;
-
-    // Board waiting passengers on whichever floor the elevator is docked at
-    const maxP = cfg.maxPassengers || 1;
-    if (elevatorDockedLayer !== null && riders.length < maxP) {
-      if (elevatorDockedLayer < 0) {
-        for (const r of residents) {
-          if (r.mode === 'wait_elevator_up' && r.activeLayer === elevatorDockedLayer && riders.length < maxP) {
-            boardElevator(r, 'up');
-          }
-        }
-      } else if (elevatorDockedLayer === 0) {
-        for (const r of residents) {
-          if (r.mode === 'wait_elevator_down' && riders.length < maxP) {
-            boardElevator(r, 'down');
-          }
-        }
-      }
-    }
-  }
+  // ---------- SIMULATION UPDATES ----------
 
   function updateProduction(dt) {
-    let changed = false;
-    for (const slot of Object.values(state.plots)) {
-      if (!slot || !layerRegistry.isUnlocked(slot.layer)) continue;
-      const def = BUILDINGS[slot.type];
-      if (!def || !def.produces || !def.ratePerMin) continue;
-      const mult = getEfficiencyMultiplier(slot.layer);
-      const perSec = (def.ratePerMin / 60) * (slot.level || 1) * mult;
-      prodAccum[def.produces] += perSec * dt;
+    if (state.sunBuffTimer > 0) {
+      state.sunBuffTimer = Math.max(0, state.sunBuffTimer - dt);
     }
 
-    for (const key of ['wood', 'mushroom', 'sap', 'gold', 'crystal']) {
-      if (prodAccum[key] >= 1) {
-        const whole = Math.floor(prodAccum[key]);
-        prodAccum[key] -= whole;
-        state.resources[key] = (state.resources[key] || 0) + whole;
-        if (key === 'mushroom' || key === 'sap' || key === 'crystal') {
-          state.elevatorPending[key] = Math.min(20, (state.elevatorPending[key] || 0) + whole);
+    const pumping = isWaterPumping();
+    const greenhouseBonus = hasSunGreenhouse() ? 1.25 : 1.0;
+    const sunRootBonus = state.sunBuffTimer > 0 ? 1.6 : 1.0;
+
+    let changed = false;
+    for (const slot of Object.values(state.plots)) {
+      const def = BUILDINGS[slot.type];
+      if (!def || !def.produces || !def.ratePerMin) continue;
+
+      let mult = (slot.level || 1) * getLayerLightMultiplier(slot.layer);
+      if (slot.type === 'root_tap') mult *= sunRootBonus * greenhouseBonus;
+      if (slot.type === 'mushroom_bed') mult *= (pumping ? 2.0 : 1.0) * greenhouseBonus;
+
+      const delta = (def.ratePerMin / 60) * dt * mult;
+      prodAccum[def.produces] = (prodAccum[def.produces] || 0) + delta;
+      if (prodAccum[def.produces] >= 1) {
+        const whole = Math.floor(prodAccum[def.produces]);
+        prodAccum[def.produces] -= whole;
+        state.resources[def.produces] = (state.resources[def.produces] || 0) + whole;
+        if (def.produces === 'mushroom' || def.produces === 'sap' || def.produces === 'crystal') {
+          state.elevatorPending[def.produces] = (state.elevatorPending[def.produces] || 0) + whole;
         }
         changed = true;
       }
     }
-
     if (changed && onStateChange) onStateChange();
   }
 
-  function moveAgentToward(agent, dt) {
-    const dx = agent.targetPos.x - agent.mesh.position.x;
-    const dz = agent.targetPos.z - agent.mesh.position.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist < 0.24) return true;
-    const step = Math.min(dist, agent.speed * dt);
-    agent.mesh.position.x += (dx / dist) * step;
-    agent.mesh.position.z += (dz / dist) * step;
-    const desiredYaw = Math.atan2(dx, dz);
-    let diff = desiredYaw - agent.mesh.rotation.y;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    agent.mesh.rotation.y += diff * Math.min(1, dt * 10);
-    return false;
+  function updateElevator(dt) {
+    const cfg = getShaftConfig();
+    const pumpSpeed = isWaterPumping() ? 1.5 : 1.0;
+    const prevCycle = Math.floor(elevatorPhase / (Math.PI * 2));
+    elevatorPhase += dt * 0.48 * cfg.speedMult * pumpSpeed;
+    const curCycle = Math.floor(elevatorPhase / (Math.PI * 2));
+
+    // Smooth continuous triangle-cosine vertical travel: 0F <-> -1F <-> -2F
+    elevatorNormDepth = 0.5 - 0.5 * Math.cos(elevatorPhase);
+    elevatorHasCargo = Math.sin(elevatorPhase) < 0; // rising back to 0F with cargo!
+
+    // Each full return to 0F settles transported subterranean goods for Gold!
+    if (curCycle > prevCycle) {
+      const m = Math.min(state.elevatorPending.mushroom || 0, 4);
+      const c = Math.min(state.elevatorPending.crystal || 0, 3);
+      if (m > 0 || c > 0) {
+        state.elevatorPending.mushroom = Math.max(0, (state.elevatorPending.mushroom || 0) - m);
+        state.elevatorPending.crystal = Math.max(0, (state.elevatorPending.crystal || 0) - c);
+        const earned = Math.round((m * 2 + c * 6) * cfg.valueMult);
+        if (earned > 0) {
+          state.resources.gold = (state.resources.gold || 0) + earned;
+          emitFloat(new THREE.Vector3(SHAFT_POS.x + 1.8, 2.2, SHAFT_POS.z + 1.5), `电梯运货 +${earned} 金币`, '#ffd86b');
+          if (onStateChange) onStateChange();
+        }
+      }
+    }
+  }
+
+  function pickFloorSpot(layerId, kind) {
+    if (layerId === 0) {
+      const spots = [
+        [CAMPFIRE_POS.x + 1.6, CAMPFIRE_POS.z - 0.5],
+        [4.8, 1.8],
+        [-4.2, 1.4],
+        [2.6, -2.5],
+      ];
+      return spots[Math.floor(Math.random() * spots.length)];
+    }
+    if (layerId === -1) {
+      const spots = [
+        [-4.5, 0.2],
+        [4.4, -0.4],
+        [4.8, 2.2],
+        [-2.8, -2.6],
+      ];
+      return spots[Math.floor(Math.random() * spots.length)];
+    }
+    const spots = [
+      [-4.6, -1.6],
+      [4.8, -1.2],
+      [-3.5, -3.4],
+      [3.8, -3.2],
+    ];
+    return spots[Math.floor(Math.random() * spots.length)];
   }
 
   function updateResidents(elapsed, dt) {
-    const shaftCfg = getShaftConfig();
     for (const r of residents) {
-      if (r.mode === 'riding_up' || r.mode === 'riding_down') {
-        animateResident(r.mesh, elapsed, r);
-        continue;
-      }
-      if (r.mode === 'wait_elevator_up' || r.mode === 'wait_elevator_down') {
-        r.moving = false;
-        animateResident(r.mesh, elapsed, r);
-        continue;
-      }
+      const yHome = LAYER_Y[r.homeLayer] + 0.04;
+      const yTop = LAYER_Y[0] + 0.04;
 
-      if (r.moving) {
-        const arrived = moveAgentToward(r, dt);
-        if (arrived) {
-          r.moving = false;
-          r.timer = 1.2 + Math.random() * 1.1;
+      if (r.mode === 'climb_up' || r.mode === 'climb_down') {
+        // REAL LADDER CLIMBING! Facing the wooden rungs at LADDER_POS, climbing smoothly rung-by-rung!
+        r.mesh.position.x = THREE.MathUtils.lerp(r.mesh.position.x, LADDER_POS.x, Math.min(1, dt * 8));
+        r.mesh.position.z = THREE.MathUtils.lerp(r.mesh.position.z, LADDER_POS.z + 0.24, Math.min(1, dt * 8));
+        r.mesh.rotation.y = Math.PI; // face the ladder rungs
 
-          if (r.mode === 'to_source') {
-            r.mode = 'harvest_pause';
-          } else if (r.mode === 'to_dropoff') {
-            if (r.homeLayer < 0) {
-              r.mode = 'wait_elevator_up';
-              r.mesh.rotation.y = Math.PI;
-            } else {
-              r.carrying = false;
-              r.mode = Math.random() > 0.6 ? 'idle_rest' : 'to_source';
-              if (r.mode === 'idle_rest') pickNextDestination(r);
-            }
-          } else if (r.mode === 'deliver_surface') {
-            r.carrying = false;
-            const isCrystal = r.homeLayer === -2;
-            const bonusGold = Math.round((isCrystal ? 9 : 4) * shaftCfg.valueMult);
-            state.resources.gold += bonusGold;
-            emitFloatAtWorld(
-              new THREE.Vector3(r.mesh.position.x, 2.2, r.mesh.position.z),
-              isCrystal ? `河狸交晶 +${bonusGold} 金币` : `菌灵交货 +${bonusGold} 金币`,
-              isCrystal ? '#92efff' : '#ffe082',
-              0
-            );
-            if (onStateChange) onStateChange();
-            r.mode = 'surface_pause';
-          } else if (r.mode === 'return_to_shaft_0f') {
-            r.mode = 'wait_elevator_down';
-            r.mesh.rotation.y = Math.PI;
-          } else if (r.mode === 'idle_rest') {
-            r.timer = 2.4 + Math.random() * 1.8;
-          }
-        }
-      } else {
-        r.timer -= dt;
-        if (r.timer <= 0) {
-          if (r.mode === 'harvest_pause') {
-            r.mode = 'to_dropoff';
-            pickNextDestination(r);
-          } else if (r.mode === 'surface_pause') {
-            r.mode = 'return_to_shaft_0f';
-            pickNextDestination(r);
+        const dir = r.mode === 'climb_up' ? 1 : -1;
+        r.mesh.position.y += dir * r.climbSpeed * dt;
+        // Cute alternating rung-climbing rock!
+        r.mesh.rotation.z = Math.sin(elapsed * 11 + r.phase) * 0.14;
+        if (r.mesh.userData.carry) r.mesh.userData.carry.visible = r.mode === 'climb_up';
+
+        if ((dir > 0 && r.mesh.position.y >= r.climbGoalY) || (dir < 0 && r.mesh.position.y <= r.climbGoalY)) {
+          r.mesh.position.y = r.climbGoalY;
+          r.mesh.rotation.z = 0;
+          if (r.mode === 'climb_up') {
+            r.mode = 'deliver_surface';
+            r.targetPos.set(5.4, yTop, 1.4);
           } else {
-            r.mode = 'to_source';
-            pickNextDestination(r);
+            r.mode = 'wander';
+            const [nx, nz] = pickFloorSpot(r.homeLayer, r.kind);
+            r.targetPos.set(nx, yHome, nz);
+            r.timer = 4.5 + Math.random() * 4.5;
+          }
+        }
+        continue;
+      }
+
+      // Horizontal floor walking
+      const dx = r.targetPos.x - r.mesh.position.x;
+      const dz = r.targetPos.z - r.mesh.position.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist > 0.22) {
+        const step = Math.min(dist, r.speed * dt);
+        r.mesh.position.x += (dx / dist) * step;
+        r.mesh.position.z += (dz / dist) * step;
+        r.mesh.rotation.y = Math.atan2(dx, dz);
+        r.mesh.rotation.z = Math.sin(elapsed * 8.5 + r.phase) * 0.08;
+        const baseY = r.mode === 'deliver_surface' || r.mode === 'to_ladder_down' ? yTop : yHome;
+        r.mesh.position.y = baseY + Math.abs(Math.sin(elapsed * 8.5 + r.phase)) * 0.1;
+      } else {
+        r.mesh.rotation.z = 0;
+        if (r.mode === 'to_ladder_up') {
+          r.mode = 'climb_up';
+          r.climbGoalY = yTop;
+        } else if (r.mode === 'deliver_surface') {
+          if (r.mesh.userData.carry) r.mesh.userData.carry.visible = false;
+          const bonus = r.kind === 'beaver' ? 5 : 3;
+          state.resources.gold = (state.resources.gold || 0) + bonus;
+          if (onStateChange) onStateChange();
+          r.mode = 'to_ladder_down';
+          r.targetPos.set(LADDER_POS.x, yTop, LADDER_POS.z + 0.55);
+        } else if (r.mode === 'to_ladder_down') {
+          r.mode = 'climb_down';
+          r.climbGoalY = yHome;
+        } else {
+          // Idle wander at home floor
+          r.timer -= dt;
+          if (r.timer <= 0) {
+            if (r.homeLayer < 0 && Math.random() < 0.6) {
+              // Head to the wooden ladder to climb up to 0F with subterranean harvest!
+              r.mode = 'to_ladder_up';
+              r.targetPos.set(LADDER_POS.x, yHome, LADDER_POS.z + 0.55);
+              if (r.mesh.userData.carry) r.mesh.userData.carry.visible = true;
+            } else {
+              const [nx, nz] = pickFloorSpot(r.homeLayer, r.kind);
+              r.targetPos.set(nx, yHome, nz);
+              r.timer = 2.8 + Math.random() * 3.2;
+            }
           }
         }
       }
-
-      animateResident(r.mesh, elapsed, r);
     }
   }
 
   function updateTravelers(elapsed, dt) {
-    const shops = getLayerSlotsOfTypes(0, ['curio_shop']);
     for (const tr of travelers) {
-      if (tr.moving) {
-        const arrived = moveAgentToward(tr, dt);
-        if (arrived) {
-          tr.moving = false;
-          if (tr.mode === 'to_campfire') {
-            tr.timer = 2.4 + Math.random() * 1.5;
-            tr.mode = 'admire';
-          } else if (tr.mode === 'to_shop') {
-            tr.timer = 2.0 + Math.random() * 1.2;
-            tr.mode = 'browse_shop';
-            tr.carrying = true;
-            const shopBonus = 5 + shops.reduce((s, x) => s + (x.data.level || 1), 0);
-            state.resources.gold += shopBonus;
-            emitFloatAtWorld(
-              new THREE.Vector3(tr.mesh.position.x, 2.25, tr.mesh.position.z),
-              `旅人采购 +${shopBonus} 金币`,
-              '#ffd978',
-              0
-            );
-            if (onStateChange) onStateChange();
-          } else if (tr.mode === 'exit_camp') {
-            tr.carrying = false;
-            tr.mesh.position.copy(tr.entryPos);
-            tr.timer = 2.5 + Math.random() * 2.5;
-            tr.mode = 'offscreen_wait';
-          }
-        }
+      const dx = tr.targetPos.x - tr.mesh.position.x;
+      const dz = tr.targetPos.z - tr.mesh.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.25) {
+        const step = Math.min(dist, tr.speed * dt);
+        tr.mesh.position.x += (dx / dist) * step;
+        tr.mesh.position.z += (dz / dist) * step;
+        tr.mesh.rotation.y = Math.atan2(dx, dz);
+        tr.mesh.position.y = 0.04 + Math.abs(Math.sin(elapsed * 7 + tr.phase)) * 0.08;
       } else {
-        tr.timer -= dt;
-        if (tr.timer <= 0) {
-          if (tr.mode === 'admire' || tr.mode === 'offscreen_wait') {
-            const shop = shops.length ? shops[Math.floor(Math.random() * shops.length)] : null;
-            if (tr.mode === 'offscreen_wait' && Math.random() > 0.45) {
-              tr.mode = 'to_campfire';
-              tr.targetPos.set(CAMPFIRE_POS.x + 1.8, 0.05, CAMPFIRE_POS.z + 1.5);
-            } else if (shop) {
-              tr.mode = 'to_shop';
-              tr.targetPos.set(shop.rec.def.x - 0.3, 0.05, shop.rec.def.z + 2.25);
-            } else {
-              tr.mode = 'to_shop';
-              tr.targetPos.set(9.8, 0.05, 2.4);
-            }
-            tr.moving = true;
-          } else if (tr.mode === 'browse_shop') {
-            tr.mode = 'exit_camp';
-            tr.targetPos.copy(tr.exitPos);
-            tr.moving = true;
-          }
+        tr.mesh.position.y = 0.04;
+        tr.pauseTimer -= dt;
+        if (tr.pauseTimer <= 0) {
+          tr.pauseTimer = 3.2 + Math.random() * 3.2;
+          tr.targetPos.set(
+            2.2 + Math.random() * 4.5,
+            0.04,
+            1.6 + Math.random() * 2.8
+          );
         }
       }
-
-      animateResident(tr.mesh, elapsed, tr);
     }
   }
 
   function updateCritters(elapsed, dt) {
     for (const c of critters) {
       if (c.cooldown > 0) c.cooldown = Math.max(0, c.cooldown - dt);
-
-      if (c.moving) {
-        const arrived = moveAgentToward(c, dt);
-        if (arrived) {
-          c.moving = false;
-          c.timer = 2.0 + Math.random() * 3.0;
-        }
+      const dx = c.targetPos.x - c.mesh.position.x;
+      const dz = c.targetPos.z - c.mesh.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.2) {
+        const step = Math.min(dist, c.speed * dt);
+        c.mesh.position.x += (dx / dist) * step;
+        c.mesh.position.z += (dz / dist) * step;
+        c.mesh.rotation.y = Math.atan2(dx, dz);
       } else {
         c.timer -= dt;
         if (c.timer <= 0) {
-          const ang = Math.random() * Math.PI * 2;
-          const dist = 0.8 + Math.random() * c.radius;
-          c.targetPos.set(c.homeX + Math.cos(ang) * dist, 0.04, c.homeZ + Math.sin(ang) * dist);
-          c.moving = true;
+          c.timer = 2.0 + Math.random() * 2.6;
+          const a = Math.random() * Math.PI * 2;
+          const rad = 0.7 + Math.random() * c.radius;
+          c.targetPos.set(
+            THREE.MathUtils.clamp(c.homeX + Math.cos(a) * rad, -9.5, 9.5),
+            0.04,
+            THREE.MathUtils.clamp(c.homeZ + Math.sin(a) * rad, -4.5, 5.2)
+          );
         }
       }
-
-      animateCritter(c.mesh, elapsed, dt, c);
+      let hopY = 0;
+      if (c.boopAnim) {
+        c.boopAnim.elapsed += dt;
+        const t = Math.min(1, c.boopAnim.elapsed / c.boopAnim.duration);
+        hopY = Math.sin(t * Math.PI) * 0.55;
+        if (t >= 1) c.boopAnim = null;
+      }
+      c.mesh.position.y = 0.04 + hopY;
     }
   }
 
-  function updateRiverBoat(elapsed, dt) {
-    if (!riverBoat) return;
-    if (riverBoat.cooldown > 0) riverBoat.cooldown = Math.max(0, riverBoat.cooldown - dt);
+  function updateRiverActors(elapsed, dt) {
+    const lit = getLitCountForLayer(-2) > 0;
+    if (riverBoat) {
+      if (riverBoat.cooldown > 0) riverBoat.cooldown = Math.max(0, riverBoat.cooldown - dt);
+      const speed = lit ? riverBoat.speed : riverBoat.speed * 0.45;
+      riverBoat.x += riverBoat.dir * speed * dt;
+      if (riverBoat.x > 9.4) riverBoat.dir = -1;
+      if (riverBoat.x < -9.4) riverBoat.dir = 1;
 
-    riverBoat.x += riverBoat.dir * riverBoat.speed * dt;
-    if (riverBoat.x > 13.0) riverBoat.dir = -1;
-    if (riverBoat.x < -13.0) riverBoat.dir = 1;
+      const z = sampleDioramaRiverZ(riverBoat.x);
+      const slope = (sampleDioramaRiverZ(riverBoat.x + riverBoat.dir * 0.4) - z) / 0.4;
+      riverBoat.mesh.position.set(riverBoat.x, 0.04 + Math.sin(elapsed * 2.8) * 0.04, z);
+      riverBoat.mesh.rotation.y = riverBoat.dir > 0 ? -Math.atan(slope) : Math.PI + Math.atan(slope);
 
-    const zNow = sampleRiverCenterZ(riverBoat.x);
-    const zAhead = sampleRiverCenterZ(riverBoat.x + riverBoat.dir * 0.5);
-    const yaw = Math.atan2(-(zAhead - zNow), riverBoat.dir * 0.5);
-
-    riverBoat.mesh.position.set(riverBoat.x, -0.08 + Math.sin(elapsed * 2.4) * 0.04, zNow);
-    let diff = yaw - riverBoat.mesh.rotation.y;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    riverBoat.mesh.rotation.y += diff * Math.min(1, dt * 6);
-
-    const rig = riverBoat.mesh.userData.boat;
-    if (rig) {
-      let extraRock = 0;
-      if (riverBoat.rockAnim) {
-        riverBoat.rockAnim.elapsed += dt;
-        const t = Math.min(1, riverBoat.rockAnim.elapsed / riverBoat.rockAnim.duration);
-        extraRock = Math.sin(t * Math.PI * 3) * (1 - t) * 0.24;
-        if (t >= 1) riverBoat.rockAnim = null;
+      const rig = riverBoat.mesh.userData.boat;
+      if (rig) {
+        rig.oarPivot.rotation.y = Math.sin(elapsed * (lit ? 4.4 : 2.2)) * 0.45;
+        let rockZ = Math.sin(elapsed * 2.2) * 0.05;
+        if (riverBoat.rockAnim) {
+          riverBoat.rockAnim.elapsed += dt;
+          const t = Math.min(1, riverBoat.rockAnim.elapsed / riverBoat.rockAnim.duration);
+          rockZ += Math.sin(t * Math.PI * 3) * (1 - t) * 0.25;
+          if (t >= 1) riverBoat.rockAnim = null;
+        }
+        rig.boatPivot.rotation.x = rockZ;
       }
-      rig.boatPivot.rotation.x = Math.sin(elapsed * 2.0) * 0.05 + extraRock;
-      rig.boatPivot.rotation.z = Math.cos(elapsed * 1.7) * 0.04;
-      rig.oarPivot.rotation.y = Math.sin(elapsed * 3.8) * 0.52;
+    }
+
+    // Drifting glowing treasure crates along the river
+    for (const cr of driftCrates) {
+      if (cr.respawnTimer > 0) {
+        cr.respawnTimer = Math.max(0, cr.respawnTimer - dt);
+        if (cr.respawnTimer === 0) {
+          cr.x = -11.2;
+          cr.mesh.visible = true;
+        }
+        continue;
+      }
+      cr.x += cr.speed * dt;
+      if (cr.x > 11.4) cr.x = -11.4;
+      const cz = sampleDioramaRiverZ(cr.x) + Math.sin(elapsed + cr.phase) * 0.35;
+      cr.mesh.position.set(cr.x, 0.04 + Math.sin(elapsed * 3.0 + cr.phase) * 0.05, cz);
+      cr.mesh.rotation.y = elapsed * 0.8 + cr.phase;
+      if (cr.mesh.userData.crystal) {
+        cr.mesh.userData.crystal.rotation.y = -elapsed * 1.5;
+      }
     }
   }
 
   function updateVisuals(elapsed, dt) {
-    const selectedSlotId = selectedTarget && selectedTarget.kind === 'slot' ? selectedTarget.slotId : null;
-    for (const [slotId, rec] of plotRecords.entries()) {
-      if (rec.emptyDecor && rec.emptyDecor.visible && rec.ringMesh) {
-        const isSel = selectedSlotId === slotId;
-        const isHov = hoveredSlotId === slotId;
-        const active = isSel || isHov;
-        const pulse = 1 + Math.sin(elapsed * 2.2 + rec.def.x) * (active ? 0.07 : 0.035);
-        rec.ringMesh.scale.setScalar(isSel ? pulse * 1.14 : isHov ? pulse * 1.07 : pulse);
-        rec.ringMesh.rotation.z = elapsed * (active ? 0.22 : 0.07);
-
-        const baseOp = rec.def.layer === 0 ? 0.42 : 0.64;
-        const targetOp = isSel ? 0.96 : isHov ? 0.82 : baseOp + 0.16 * Math.sin(elapsed * 2.2 + rec.def.z);
-        rec.ringMat.opacity += (targetOp - rec.ringMat.opacity) * Math.min(1, dt * 10);
-
-        if (rec.signGroup) {
-          const targetY = active ? 0.16 : 0.06;
-          rec.signGroup.position.y += (targetY - rec.signGroup.position.y) * Math.min(1, dt * 12);
-          rec.signGroup.rotation.z = active ? Math.sin(elapsed * 5.0) * 0.06 : 0;
+    for (const rec of plotRecords.values()) {
+      if (rec.marker && rec.marker.visible) {
+        const isSel = selectedTarget && selectedTarget.kind === 'slot' && selectedTarget.slotId === rec.def.slotId;
+        const isHov = hoveredSlotId === rec.def.slotId;
+        const halo = rec.marker.userData.haloMat;
+        if (halo) {
+          halo.opacity = isSel ? 0.82 : isHov ? 0.62 : 0.26 + 0.12 * Math.sin(elapsed * 2.2);
         }
       }
-
-      if (rec.spawnAnim && rec.buildingGroup) {
-        rec.spawnAnim.elapsed += dt;
-        const t = Math.min(1, rec.spawnAnim.elapsed / rec.spawnAnim.duration);
-        const s = Math.max(0.01, easeOutBack(t));
-        rec.buildingGroup.scale.set(s, s, s);
+      if (rec.popAnim && rec.buildingGroup) {
+        rec.popAnim.elapsed += dt;
+        const t = Math.min(1, rec.popAnim.elapsed / rec.popAnim.duration);
+        const s = t < 0.7 ? (t / 0.7) * 1.12 : 1.12 - ((t - 0.7) / 0.3) * 0.12;
+        rec.buildingGroup.scale.setScalar(Math.max(0.05, s));
         if (t >= 1) {
-          rec.buildingGroup.scale.set(1, 1, 1);
-          rec.spawnAnim = null;
+          rec.buildingGroup.scale.setScalar(1);
+          rec.popAnim = null;
         }
-      } else if (rec.bounceAnim && rec.buildingGroup) {
+      }
+      if (rec.bounceAnim && rec.buildingGroup) {
         rec.bounceAnim.elapsed += dt;
         const t = Math.min(1, rec.bounceAnim.elapsed / rec.bounceAnim.duration);
-        const wave = Math.sin(t * Math.PI);
-        rec.buildingGroup.scale.set(
-          1 + wave * 0.11,
-          1 - wave * 0.1 + Math.sin(t * Math.PI * 2) * 0.06,
-          1 + wave * 0.11
-        );
+        const s = 1 + Math.sin(t * Math.PI) * 0.1;
+        rec.buildingGroup.scale.set(s, 1 + Math.sin(t * Math.PI) * 0.14, s);
         if (t >= 1) {
-          rec.buildingGroup.scale.set(1, 1, 1);
+          rec.buildingGroup.scale.setScalar(1);
           rec.bounceAnim = null;
         }
       }
-
       if (rec.buildingGroup && rec.buildingGroup.userData.update) {
         rec.buildingGroup.userData.update(elapsed, dt);
       }
     }
   }
 
-  function setHoveredSlot(slotId) {
-    hoveredSlotId = slotId;
-  }
-
-  function update(elapsed, dt) {
-    updateElevator(dt);
-    shaft.update(elapsed, dt, elevatorNormDepth, elevatorHasCargo);
+  function update(elapsed, dt, camera) {
     updateProduction(dt);
+    updateElevator(dt);
+    const pumping = isWaterPumping();
+    shaft.update(elapsed, dt, elevatorNormDepth, elevatorHasCargo, pumping);
+    diorama.update(elapsed, dt, camera, state.sunBuffTimer > 0);
     updateResidents(elapsed, dt);
     updateTravelers(elapsed, dt);
     updateCritters(elapsed, dt);
-    updateRiverBoat(elapsed, dt);
+    updateRiverActors(elapsed, dt);
     updateVisuals(elapsed, dt);
 
     saveTimer += dt;
@@ -1257,38 +1044,42 @@ export function createSimulation({ mats, layerRegistry, shaft, onStateChange, on
   return {
     state,
     plotRecords,
+    getInteractiveObjects: () => interactiveObjects,
     get selectedTarget() {
       return selectedTarget;
-    },
-    get selectedSlotId() {
-      return selectedTarget && selectedTarget.kind === 'slot' ? selectedTarget.slotId : null;
     },
     get elevatorNormDepth() {
       return elevatorNormDepth;
     },
-    get riderCount() {
-      return riders.length;
+    get sunBuffActive() {
+      return state.sunBuffTimer > 0;
     },
-    getInteractiveObjects(layerId) {
-      return interactiveByLayer.get(layerId) || [];
-    },
+    isWaterPumping,
+    getLitCountForLayer,
+    getTotalLitCount,
+    getLayerLightMultiplier,
+    getActiveOrder,
     getShaftConfig,
     getUpgradeCost,
     canAfford,
-    unlockLayer,
+    interactCaveLight,
+    quickToggleLights,
+    deliverOrder,
     buildOnSlot,
     upgradeSlot,
     upgradeShaft,
     harvestSlot,
     boopCritter,
     scoopRiverBoat,
+    salvageDriftCrate,
     selectSlot,
     selectShaft,
-    selectUnlockLayer,
+    selectCaveLight,
+    selectOrder,
     clearSelection,
-    setHoveredSlot,
-    markVisitedCavern,
-    markVisitedRiver,
+    setHoveredSlot: (id) => {
+      hoveredSlotId = id;
+    },
     resetProgress,
     update,
   };

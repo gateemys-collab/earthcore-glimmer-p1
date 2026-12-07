@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SHAFT_POS } from './config.js';
+import { CAMERA_PRESETS, LAYER_THEMES, LAYER_Y } from './config.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 
 function easeInOutCubic(t) {
@@ -7,8 +7,11 @@ function easeInOutCubic(t) {
 }
 
 /**
- * Multi-floor anti-motion-sickness camera rig driven by LayerRegistry.
- * Supports smooth 1.3s EaseInOutCubic vertical shaft traversal across any registered floors.
+ * Continuous 360° Cross-Section Camera Rig.
+ * - All 3 floors (0F, -1F, -2F) stay visible simultaneously.
+ * - Users drag vertically to glide across caves, drag horizontally for 360° orbit,
+ *   and pinch/scroll to zoom between close-up cave views and full 3-floor overview.
+ * - Atmosphere (sky dome, fog, directional & hemisphere lights) continuously blends with target.y!
  */
 export function createCameraRig({
   canvas,
@@ -18,253 +21,197 @@ export function createCameraRig({
   sunLight,
   hemiLight,
   rimLight,
-  layerRegistry,
-  onBeforeTransition,
-  onAfterTransition,
+  onActiveLayerChange,
 }) {
   const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
-  const camera = new THREE.PerspectiveCamera(29, aspect, 0.5, 320);
+  const camera = new THREE.PerspectiveCamera(32, aspect, 0.5, 360);
 
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
-  controls.dampingFactor = 0.065;
+  controls.dampingFactor = 0.085;
   controls.minPolarAngle = Math.PI / 4.2;
-  controls.maxPolarAngle = Math.PI / 3.2;
-  controls.minDistance = 24;
-  controls.maxDistance = 56;
-  controls.panBounds = { minX: -10, maxX: 10, minZ: -6, maxZ: 6 };
+  controls.maxPolarAngle = Math.PI / 2.02;
+  controls.minDistance = 20;
+  controls.maxDistance = 94;
+  controls.panBounds = {
+    minX: -9,
+    maxX: 9,
+    minY: -26.8,
+    maxY: 2.2,
+    minZ: -8,
+    maxZ: 8,
+  };
 
-  function getIdealDistance(asp) {
-    const baseDist = 42.5;
+  function adjustDistForAspect(baseDist, asp) {
     if (asp < 1.55) {
-      return Math.min(54, baseDist * (1.6 / Math.max(asp, 0.75)));
+      return Math.min(92, baseDist * (1.58 / Math.max(asp, 0.8)));
     }
     return baseDist;
   }
 
-  const initDist = getIdealDistance(aspect);
-  const initPolar = Math.PI / 3.65;
-  const startLayer = layerRegistry.getLayer(0);
-  const targetY0 = startLayer.y + 1.1;
-  controls.target.set(0, targetY0, 0.2);
-  camera.position.set(
-    0,
-    targetY0 + Math.cos(initPolar) * initDist,
-    0.2 + Math.sin(initPolar) * initDist
-  );
-  controls.update();
+  let glide = null;
+  let activeLayer = 0;
+  let activePreset = 'overview';
 
-  let currentLayer = 0;
-  let transition = null;
+  controls.onUserInteract = () => {
+    glide = null;
+  };
 
-  const cFromBg = new THREE.Color();
-  const cToBg = new THREE.Color();
-  const cFromSkyTop = new THREE.Color();
-  const cToSkyTop = new THREE.Color();
-  const cFromSkyMid = new THREE.Color();
-  const cToSkyMid = new THREE.Color();
-  const cFromSkyBot = new THREE.Color();
-  const cToSkyBot = new THREE.Color();
-  const cFromFog = new THREE.Color();
-  const cToFog = new THREE.Color();
-  const cFromSun = new THREE.Color();
-  const cToSun = new THREE.Color();
-  const cFromHemiSky = new THREE.Color();
-  const cToHemiSky = new THREE.Color();
-  const cFromHemiGnd = new THREE.Color();
-  const cToHemiGnd = new THREE.Color();
-  const cFromRim = new THREE.Color();
-  const cToRim = new THREE.Color();
-
+  // Scratch colors for zero-GC continuous atmospheric blending
+  const cA = new THREE.Color();
+  const cB = new THREE.Color();
   const tmpOffset = new THREE.Vector3();
   const tmpSpherical = new THREE.Spherical();
 
-  function applyThemeImmediate(layerId) {
-    const layer = layerRegistry.getLayer(layerId);
-    if (!layer) return;
-    const th = layer.theme;
-    const baseY = layer.y;
-
-    scene.background.setHex(th.bgHex);
-    scene.fog.color.setHex(th.fogHex);
-    scene.fog.density = th.fogDensity;
-
-    skyDome.material.uniforms.uTopColor.value.setHex(th.skyTopHex);
-    skyDome.material.uniforms.uMidColor.value.setHex(th.skyMidHex);
-    skyDome.material.uniforms.uBottomColor.value.setHex(th.skyHorizonHex);
-    skyDome.mesh.position.y = baseY;
-
-    sunLight.color.setHex(th.sunColor);
-    sunLight.intensity = th.sunIntensity;
-    sunLight.position.set(th.sunOffset[0], baseY + th.sunOffset[1], th.sunOffset[2]);
-    sunLight.target.position.set(0, baseY, 0);
-    sunLight.target.updateMatrixWorld();
-
-    hemiLight.color.setHex(th.hemiSky);
-    hemiLight.groundColor.setHex(th.hemiGround);
-    hemiLight.intensity = th.hemiIntensity;
-
-    rimLight.color.setHex(th.rimColor);
-    rimLight.intensity = th.rimIntensity;
-    rimLight.position.set(-18, baseY + 14, -16);
-
-    renderer.toneMappingExposure = th.exposure;
+  function setCameraImmediate(preset) {
+    const dist = adjustDistForAspect(preset.distance, window.innerWidth / Math.max(window.innerHeight, 1));
+    controls.target.set(0, preset.y, 0);
+    tmpSpherical.set(dist, preset.phi, preset.theta ?? 0.12);
+    tmpOffset.setFromSpherical(tmpSpherical);
+    camera.position.copy(controls.target).add(tmpOffset);
+    controls.resetDeltas();
+    controls.update();
   }
 
-  applyThemeImmediate(0);
+  setCameraImmediate(CAMERA_PRESETS.start);
 
-  function switchLayer(targetLayerId, instant = false) {
-    const targetRec = layerRegistry.getLayer(targetLayerId);
-    if (!targetRec || !layerRegistry.isUnlocked(targetLayerId)) return;
-    if (targetLayerId === currentLayer && !transition) return;
+  function blendColor(target, hexA, hexB, t) {
+    cA.setHex(hexA);
+    cB.setHex(hexB);
+    target.copy(cA).lerp(cB, t);
+  }
 
-    const fromLayerId = currentLayer;
-    const toTheme = targetRec.theme;
-    const toTargetY = targetRec.y + 1.1;
+  function applyContinuousAtmosphere(y) {
+    const t0 = LAYER_THEMES[0];
+    const t1 = LAYER_THEMES['-1'];
+    const t2 = LAYER_THEMES['-2'];
 
-    if (onBeforeTransition) onBeforeTransition(targetLayerId, fromLayerId);
+    // Normalize y across [0, -13.5, -27.0]
+    let from = t0;
+    let to = t1;
+    let k = 0;
+    if (y >= LAYER_Y['-1']) {
+      from = t0;
+      to = t1;
+      k = THREE.MathUtils.clamp((LAYER_Y[0] - y) / Math.abs(LAYER_Y['-1']), 0, 1);
+    } else {
+      from = t1;
+      to = t2;
+      k = THREE.MathUtils.clamp((LAYER_Y['-1'] - y) / Math.abs(LAYER_Y['-2'] - LAYER_Y['-1']), 0, 1);
+    }
+
+    // Keep overview zoomed-out atmosphere pleasantly balanced (soft morning-to-dusk sky glow)
+    const dist = camera.position.distanceTo(controls.target);
+    const overviewMix = THREE.MathUtils.clamp((dist - 50) / 18, 0, 0.55);
+
+    blendColor(scene.background, from.bgHex, to.bgHex, k);
+    if (overviewMix > 0) {
+      cA.setHex(0x8bc2d6);
+      scene.background.lerp(cA, overviewMix * 0.55);
+    }
+
+    blendColor(scene.fog.color, from.fogHex, to.fogHex, k);
+    if (overviewMix > 0) {
+      cA.setHex(0x9acbd8);
+      scene.fog.color.lerp(cA, overviewMix * 0.5);
+    }
+    scene.fog.density = THREE.MathUtils.lerp(from.fogDensity, to.fogDensity, k) * (1 - overviewMix * 0.45);
+
+    blendColor(skyDome.material.uniforms.uTopColor.value, from.skyTopHex, to.skyTopHex, k);
+    blendColor(skyDome.material.uniforms.uMidColor.value, from.skyMidHex, to.skyMidHex, k);
+    blendColor(skyDome.material.uniforms.uBottomColor.value, from.skyHorizonHex, to.skyHorizonHex, k);
+    if (overviewMix > 0) {
+      cA.setHex(0x5da9d4);
+      skyDome.material.uniforms.uTopColor.value.lerp(cA, overviewMix * 0.6);
+      cB.setHex(0x285663);
+      skyDome.material.uniforms.uBottomColor.value.lerp(cB, overviewMix * 0.35);
+    }
+    skyDome.mesh.position.y = y;
+
+    blendColor(sunLight.color, from.sunColor, to.sunColor, k);
+    sunLight.intensity = THREE.MathUtils.lerp(from.sunIntensity, to.sunIntensity, k);
+    sunLight.position.set(18, y + 26, 15);
+    sunLight.target.position.set(0, y, 0);
+    sunLight.target.updateMatrixWorld();
+
+    blendColor(hemiLight.color, from.hemiSky, to.hemiSky, k);
+    blendColor(hemiLight.groundColor, from.hemiGround, to.hemiGround, k);
+    hemiLight.intensity = THREE.MathUtils.lerp(from.hemiIntensity, to.hemiIntensity, k);
+
+    blendColor(rimLight.color, from.rimColor, to.rimColor, k);
+    rimLight.intensity = THREE.MathUtils.lerp(from.rimIntensity, to.rimIntensity, k);
+    rimLight.position.set(-18, y + 12, -16);
+
+    renderer.toneMappingExposure = THREE.MathUtils.lerp(from.exposure, to.exposure, k);
+
+    // Derive nearest layer for HUD theming & contextual hints
+    const nextLayer = y > -6.6 ? 0 : y > -20.2 ? -1 : -2;
+    const nextPreset = dist > 56 ? 'overview' : String(nextLayer);
+    if (nextLayer !== activeLayer || nextPreset !== activePreset) {
+      activeLayer = nextLayer;
+      activePreset = nextPreset;
+      if (onActiveLayerChange) onActiveLayerChange(activeLayer, activePreset);
+    }
+  }
+
+  applyContinuousAtmosphere(controls.target.y);
+
+  function focusPreset(key, instant = false) {
+    const preset = CAMERA_PRESETS[key];
+    if (!preset) return;
+
+    const asp = window.innerWidth / Math.max(window.innerHeight, 1);
+    const toRadius = adjustDistForAspect(preset.distance, asp);
 
     if (instant) {
-      controls.target.set(0, toTargetY, 0.2);
-      camera.position.set(
-        0,
-        toTargetY + Math.cos(initPolar) * initDist,
-        0.2 + Math.sin(initPolar) * initDist
-      );
-      currentLayer = targetLayerId;
-      transition = null;
-      controls.enabled = true;
-      applyThemeImmediate(targetLayerId);
-      controls.update();
-      if (onAfterTransition) onAfterTransition(targetLayerId);
+      setCameraImmediate(preset);
+      glide = null;
+      applyContinuousAtmosphere(controls.target.y);
       return;
     }
 
     tmpOffset.copy(camera.position).sub(controls.target);
     tmpSpherical.setFromVector3(tmpOffset);
+    controls.resetDeltas();
 
-    cFromBg.copy(scene.background);
-    cToBg.setHex(toTheme.bgHex);
-    cFromSkyTop.copy(skyDome.material.uniforms.uTopColor.value);
-    cToSkyTop.setHex(toTheme.skyTopHex);
-    cFromSkyMid.copy(skyDome.material.uniforms.uMidColor.value);
-    cToSkyMid.setHex(toTheme.skyMidHex);
-    cFromSkyBot.copy(skyDome.material.uniforms.uBottomColor.value);
-    cToSkyBot.setHex(toTheme.skyHorizonHex);
-    cFromFog.copy(scene.fog.color);
-    cToFog.setHex(toTheme.fogHex);
-    cFromSun.copy(sunLight.color);
-    cToSun.setHex(toTheme.sunColor);
-    cFromHemiSky.copy(hemiLight.color);
-    cToHemiSky.setHex(toTheme.hemiSky);
-    cFromHemiGnd.copy(hemiLight.groundColor);
-    cToHemiGnd.setHex(toTheme.hemiGround);
-    cFromRim.copy(rimLight.color);
-    cToRim.setHex(toTheme.rimColor);
-
-    const floorDiff = Math.max(1, Math.abs(targetLayerId - fromLayerId));
-    controls.enabled = false;
-    transition = {
-      targetLayer: targetLayerId,
+    glide = {
       elapsed: 0,
-      duration: Math.min(2.2, 1.3 * floorDiff),
+      duration: 0.85,
       fromTarget: controls.target.clone(),
-      toTarget: new THREE.Vector3(0, toTargetY, 0.2),
+      toTarget: new THREE.Vector3(0, preset.y, 0),
       fromRadius: tmpSpherical.radius,
-      toRadius: Math.max(30, Math.min(48, tmpSpherical.radius)),
-      fromTheta: tmpSpherical.theta,
+      toRadius,
       fromPhi: tmpSpherical.phi,
-      fromFogDensity: scene.fog.density,
-      toFogDensity: toTheme.fogDensity,
-      fromSunInt: sunLight.intensity,
-      toSunInt: toTheme.sunIntensity,
-      fromSunPos: sunLight.position.clone(),
-      toSunPos: new THREE.Vector3(
-        toTheme.sunOffset[0],
-        targetRec.y + toTheme.sunOffset[1],
-        toTheme.sunOffset[2]
-      ),
-      fromHemiInt: hemiLight.intensity,
-      toHemiInt: toTheme.hemiIntensity,
-      fromRimInt: rimLight.intensity,
-      toRimInt: toTheme.rimIntensity,
-      fromExp: renderer.toneMappingExposure,
-      toExp: toTheme.exposure,
+      toPhi: preset.phi,
+      fromTheta: tmpSpherical.theta,
+      toTheta: Math.abs(tmpSpherical.theta) > Math.PI * 0.7 ? tmpSpherical.theta : preset.theta ?? tmpSpherical.theta,
     };
-
-    currentLayer = targetLayerId;
   }
 
   function update(dt) {
-    if (transition) {
-      transition.elapsed += dt;
-      const rawT = Math.min(1, transition.elapsed / transition.duration);
+    if (glide) {
+      glide.elapsed += dt;
+      const rawT = Math.min(1, glide.elapsed / glide.duration);
       const k = easeInOutCubic(rawT);
 
-      const shaftFocus = Math.sin(rawT * Math.PI);
-      const shaftPull = shaftFocus * shaftFocus;
+      controls.target.lerpVectors(glide.fromTarget, glide.toTarget, k);
+      const r = THREE.MathUtils.lerp(glide.fromRadius, glide.toRadius, k);
+      const phi = THREE.MathUtils.lerp(glide.fromPhi, glide.toPhi, k);
+      const theta = THREE.MathUtils.lerp(glide.fromTheta, glide.toTheta, k);
 
-      const curX = THREE.MathUtils.lerp(
-        THREE.MathUtils.lerp(transition.fromTarget.x, transition.toTarget.x, k),
-        SHAFT_POS.x,
-        shaftPull
-      );
-      const curY = THREE.MathUtils.lerp(transition.fromTarget.y, transition.toTarget.y, k);
-      const curZ = THREE.MathUtils.lerp(
-        THREE.MathUtils.lerp(transition.fromTarget.z, transition.toTarget.z, k),
-        SHAFT_POS.z,
-        shaftPull
-      );
-      controls.target.set(curX, curY, curZ);
-
-      const baseRadius = THREE.MathUtils.lerp(transition.fromRadius, transition.toRadius, k);
-      const curRadius = THREE.MathUtils.lerp(baseRadius, 18.5, shaftPull);
-      const curTheta = THREE.MathUtils.lerp(transition.fromTheta, 0, shaftPull * 0.85);
-      const curPhi = THREE.MathUtils.lerp(transition.fromPhi, Math.PI / 2.65, shaftPull * 0.48);
-
-      tmpSpherical.set(curRadius, curPhi, curTheta);
+      tmpSpherical.set(r, phi, theta);
       tmpOffset.setFromSpherical(tmpSpherical);
       camera.position.copy(controls.target).add(tmpOffset);
       camera.lookAt(controls.target);
 
-      scene.background.copy(cFromBg).lerp(cToBg, k);
-      scene.fog.color.copy(cFromFog).lerp(cToFog, k);
-      scene.fog.density =
-        THREE.MathUtils.lerp(transition.fromFogDensity, transition.toFogDensity, k) +
-        shaftPull * 0.0045;
-
-      skyDome.material.uniforms.uTopColor.value.copy(cFromSkyTop).lerp(cToSkyTop, k);
-      skyDome.material.uniforms.uMidColor.value.copy(cFromSkyMid).lerp(cToSkyMid, k);
-      skyDome.material.uniforms.uBottomColor.value.copy(cFromSkyBot).lerp(cToSkyBot, k);
-      skyDome.mesh.position.y = curY - 1.1;
-
-      sunLight.color.copy(cFromSun).lerp(cToSun, k);
-      sunLight.intensity = THREE.MathUtils.lerp(transition.fromSunInt, transition.toSunInt, k);
-      sunLight.position.lerpVectors(transition.fromSunPos, transition.toSunPos, k);
-      sunLight.target.position.set(0, curY - 1.1, 0);
-      sunLight.target.updateMatrixWorld();
-
-      hemiLight.color.copy(cFromHemiSky).lerp(cToHemiSky, k);
-      hemiLight.groundColor.copy(cFromHemiGnd).lerp(cToHemiGnd, k);
-      hemiLight.intensity = THREE.MathUtils.lerp(transition.fromHemiInt, transition.toHemiInt, k);
-
-      rimLight.color.copy(cFromRim).lerp(cToRim, k);
-      rimLight.intensity = THREE.MathUtils.lerp(transition.fromRimInt, transition.toRimInt, k);
-      rimLight.position.set(-18, curY + 13, -16);
-
-      renderer.toneMappingExposure = THREE.MathUtils.lerp(transition.fromExp, transition.toExp, k);
-
       if (rawT >= 1) {
-        const finishedLayer = transition.targetLayer;
-        transition = null;
-        controls.enabled = true;
-        controls.update();
-        if (onAfterTransition) onAfterTransition(finishedLayer);
+        glide = null;
       }
-      return;
+    } else {
+      controls.update();
     }
 
-    controls.update();
+    applyContinuousAtmosphere(controls.target.y);
   }
 
   function onResize() {
@@ -277,14 +224,21 @@ export function createCameraRig({
   return {
     camera,
     controls,
-    get currentLayer() {
-      return currentLayer;
-    },
-    get isTransitioning() {
-      return Boolean(transition);
-    },
-    switchLayer,
+    focusPreset,
+    switchLayer: focusPreset,
     update,
     onResize,
+    get currentLayer() {
+      return activeLayer;
+    },
+    get activePreset() {
+      return activePreset;
+    },
+    get isTransitioning() {
+      return Boolean(glide);
+    },
+    get cameraNormDepth() {
+      return THREE.MathUtils.clamp((LAYER_Y[0] - controls.target.y) / Math.abs(LAYER_Y['-2']), 0, 1);
+    },
   };
 }

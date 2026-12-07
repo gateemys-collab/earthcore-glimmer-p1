@@ -301,17 +301,12 @@ export function createMushroomBed(mats) {
   basket.position.set(1.55, 0.16, 0.78);
   group.add(basket);
 
-  const bedLight = new THREE.PointLight(0xffcf82, 6.2, 14, 1.55);
-  bedLight.position.set(0, 1.65, 0.2);
-  group.add(bedLight);
-
   group.userData.update = (elapsed) => {
     for (const item of mushrooms) {
       const wave = 0.86 + 0.28 * Math.sin(elapsed * 2.1 + item.phase);
       item.node.userData.capMat.emissiveIntensity = item.node.userData.baseEmissive * wave;
       item.node.scale.y = 0.97 + 0.04 * Math.sin(elapsed * 2.1 + item.phase);
     }
-    bedLight.intensity = 5.8 + 0.9 * Math.sin(elapsed * 1.9);
   };
 
   return enableShadows(group, true, true);
@@ -387,15 +382,10 @@ export function createRootCollector(mats) {
   smallFlask.position.set(-0.22, 0.42, 0.86);
   group.add(smallFlask);
 
-  const sapLight = new THREE.PointLight(0xffb552, 6.8, 14, 1.55);
-  sapLight.position.set(0.58, 1.15, 0.25);
-  group.add(sapLight);
-
   group.userData.update = (elapsed) => {
     const cycle = (elapsed * 0.85) % 1;
     drop.position.y = 1.28 - cycle * 0.46;
     drop.scale.y = 1.15 + cycle * 0.45;
-    sapLight.intensity = 6.4 + 0.8 * Math.sin(elapsed * 2.4);
   };
 
   return enableShadows(group, true, true);
@@ -494,14 +484,6 @@ export function createMossHollow(mats) {
   const porchLamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 7, 7), mats.lanternGlow);
   porchLamp.position.set(-1.18, 1.1, 1.88);
   group.add(porchLamp);
-
-  const hollowLight = new THREE.PointLight(0xffbe6b, 8.6, 16, 1.5);
-  hollowLight.position.set(0.25, 1.15, 2.35);
-  group.add(hollowLight);
-
-  group.userData.update = (elapsed) => {
-    hollowLight.intensity = 8.2 + 0.75 * Math.sin(elapsed * 2.3 + 0.6);
-  };
 
   return enableShadows(group, true, true);
 }
