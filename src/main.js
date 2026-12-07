@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DEPTH_THEMES } from './config.js';
+import { BEDROCK_DIVIDERS, DEPTH_THEMES, getLayerIdAtY } from './config.js';
 import { createMaterialLibrary } from './materials.js';
 import { createSkyDome } from './models/atmosphere.js';
 import { createOrganicEarthWorld } from './models/organic_earth.js';
@@ -175,13 +175,23 @@ function getHitInteractive(clientX, clientY) {
 let isCarvingStroke = false;
 let lastCarvePt = null;
 
+function pickClosestDivider(y) {
+  return y > -13.0 ? BEDROCK_DIVIDERS[0] : BEDROCK_DIVIDERS[1];
+}
+
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 && e.pointerType === 'mouse') return;
   if (sim.activeTool !== 'carve') return;
 
-  // Don't start a carve stroke if user directly tapped a lantern or 0F landmark!
+  // Don't start a carve stroke if user directly tapped a lantern, divider blueprint, or 0F landmark!
   const hit = getHitInteractive(e.clientX, e.clientY);
-  if (hit && (hit.kind === 'lantern' || hit.kind === 'sun_tree' || hit.kind === 'order_shop')) {
+  if (
+    hit &&
+    (hit.kind === 'lantern' ||
+      hit.kind === 'divider_blueprint' ||
+      hit.kind === 'sun_tree' ||
+      hit.kind === 'order_shop')
+  ) {
     return;
   }
 
@@ -203,8 +213,20 @@ canvas.addEventListener('pointermove', (e) => {
     }
   }
 
-  // Show soft glowing cursor brush ring when hovering underground in carve/lamp/build modes
+  // Show soft glowing cursor brush ring when hovering underground in carve/connect/lamp/build modes
   if (pt && pt.y < -0.5 && sim.activeTool !== 'pan') {
+    if (sim.activeTool === 'connect') {
+      const div = pickClosestDivider(pt.y);
+      const cx = THREE.MathUtils.clamp(pt.x, -18, 18);
+      const cy = (div.yTop + div.yBot) * 0.5;
+      const fromUnlocked = sim.state.unlockedLayers.includes(div.fromLayer);
+      const col = !fromUnlocked ? 0x8ca6a8 : div.hasWaterPipe ? 0x8ef2ff : 0xffe08a;
+      world.setBrushPreview(true, cx, cy, 1.35, col);
+      canvas.style.cursor = 'crosshair';
+      return;
+    }
+
+    const lid = getLayerIdAtY(pt.y);
     const r =
       sim.activeTool === 'carve'
         ? sim.getToolConfig().brushRadius * 0.92
@@ -213,11 +235,13 @@ canvas.addEventListener('pointermove', (e) => {
         : 1.45;
     const col =
       sim.activeTool === 'carve'
-        ? world.isNearCarvedSpace(pt.x, pt.y, 3.3)
+        ? lid < 0
+          ? 0xe0aa64
+          : sim.state.unlockedLayers.includes(lid) && world.isNearCarvedSpace(pt.x, pt.y, 3.3)
           ? 0xffe49c
           : 0x8ca6a8
         : sim.activeTool === 'lamp'
-        ? pt.y < -14.5
+        ? pt.y < -17.0
           ? 0x8ef2ff
           : 0xffd27a
         : 0x9cf0cc;
@@ -241,11 +265,21 @@ window.addEventListener('pointerup', (e) => {
 
   const hit = getHitInteractive(e.clientX, e.clientY);
   if (hit) {
+    if (hit.kind === 'divider_blueprint') {
+      if (sim.activeTool === 'connect') {
+        if (!sim.installConnector(hit.dividerId, 0)) {
+          sim.openModal({ kind: 'connect_divider', dividerId: hit.dividerId, x: 0 });
+        }
+      } else {
+        sim.openModal({ kind: 'connect_divider', dividerId: hit.dividerId, x: 0 });
+      }
+      return;
+    }
     if (hit.kind === 'lantern') {
       sim.toggleLanternById(hit.lanternId);
       return;
     }
-    if (hit.kind === 'facility' && sim.activeTool !== 'build') {
+    if (hit.kind === 'facility' && sim.activeTool !== 'build' && sim.activeTool !== 'connect') {
       sim.harvestFacilityById(hit.facId);
       return;
     }
@@ -261,7 +295,13 @@ window.addEventListener('pointerup', (e) => {
 
   const pt = getEarthPoint(e.clientX, e.clientY);
   if (pt && pt.y < -0.5) {
-    if (sim.activeTool === 'lamp') {
+    if (sim.activeTool === 'connect') {
+      const div = pickClosestDivider(pt.y);
+      const cx = THREE.MathUtils.clamp(pt.x, -18, 18);
+      if (!sim.installConnector(div.id, cx)) {
+        sim.openModal({ kind: 'connect_divider', dividerId: div.id, x: cx });
+      }
+    } else if (sim.activeTool === 'lamp') {
       sim.placeLanternAt(pt.x, pt.y);
     } else if (sim.activeTool === 'build') {
       sim.placeFacilityAt(pt.x, pt.y);
@@ -318,6 +358,9 @@ window.__EARTHCORE__ = {
     }
     return carved;
   },
+  installConnector: (dividerId, x = null) => sim.installConnector(dividerId, x),
+  openModal: (m) => sim.openModal(m),
+  closeModal: () => sim.closeModal(),
   toggleLanternById: (id) => sim.toggleLanternById(id),
   placeLanternAt: (x, y) => sim.placeLanternAt(x, y),
   placeFacilityAt: (x, y, type) => sim.placeFacilityAt(x, y, type),
@@ -328,6 +371,9 @@ window.__EARTHCORE__ = {
     depthZone: cameraRig.depthZone,
     activeTool: sim.activeTool,
     carvedPct: sim.state.carvedAreaPct,
+    unlockedLayers: [...sim.state.unlockedLayers],
+    connectorCount: sim.state.connectors.length,
+    waterPumping: sim.isWaterPumping(),
     litCount: sim.getLitCount(),
     discoveredWonders: [...sim.state.discoveredWonders],
     facilityCount: sim.state.facilities.length,

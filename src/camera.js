@@ -44,7 +44,7 @@ export function createCameraRig({
   };
 
   let glide = null;
-  let depthZone = 'surface'; // 'surface' | 'shallow' | 'deep'
+  let depthZone = 'layer1'; // 'surface' | 'layer1' | 'layer2' | 'layer3'
 
   controls.onUserInteract = () => {
     glide = null;
@@ -81,15 +81,15 @@ export function createCameraRig({
     let to = tShal;
     let k = 0;
 
-    if (y >= -10) {
+    if (y >= -11.5) {
       from = tSurf;
       to = tShal;
       // Keep sunny bright blue sky while 0F meadow is visible in the upper viewport!
-      k = THREE.MathUtils.clamp((-3.5 - y) / 8.0, 0, 1);
+      k = THREE.MathUtils.clamp((-4.0 - y) / 7.5, 0, 1);
     } else {
       from = tShal;
       to = tDeep;
-      k = THREE.MathUtils.clamp((-10 - y) / 9.5, 0, 1);
+      k = THREE.MathUtils.clamp((-11.5 - y) / 8.5, 0, 1);
     }
 
     blendColor(scene.background, from.bgHex, to.bgHex, k);
@@ -113,7 +113,8 @@ export function createCameraRig({
 
     renderer.toneMappingExposure = 1.12;
 
-    const nextZone = y > -5.8 ? 'surface' : y > -13.5 ? 'shallow' : 'deep';
+    const nextZone =
+      y > -2.2 ? 'surface' : y >= -8.8 ? 'layer1' : y >= -17.0 ? 'layer2' : 'layer3';
     if (nextZone !== depthZone) {
       depthZone = nextZone;
       if (onDepthZoneChange) onDepthZoneChange(depthZone);

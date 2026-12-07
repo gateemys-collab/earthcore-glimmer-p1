@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
   <meta name="theme-color" content="#bfe6f0" />
-  <title>地心微光 · 自由雕刻唯美地心沙盒</title>
+  <title>地心微光 · 多分层自由雕凿地心沙盒</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpolygon points='12 2 18 9 12 22 6 9' fill='%238be8ff' stroke='%231d3a46' stroke-width='1.5'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="src/style.css" />
   <script type="importmap">
@@ -16,10 +16,10 @@
   </script>
 </head>
 <body>
-  <canvas id="scene-canvas" aria-label="地心微光 3D 自由洞穴雕刻场景"></canvas>
+  <canvas id="scene-canvas" aria-label="地心微光 3D 多分层自由雕凿场景"></canvas>
 
   <div id="hud" data-layer="0">
-    <!-- Top-Left: Compact Resource Bar + Upgrade/Order Chips -->
+    <!-- Top-Left: Compact Resource Bar + Upgrade/Order/Synergy Chips -->
     <div class="top-left-stack">
       <div class="resource-bar glass" aria-label="资源概览">
         <div class="res-item" title="金币">
@@ -31,49 +31,49 @@
         <div class="res-item" title="木材">
           <span class="res-icon" data-svg="wood"></span>
           <span class="res-label">木材</span>
-          <span class="res-val" id="res-wood">20</span>
+          <span class="res-val" id="res-wood">22</span>
         </div>
         <span class="res-sep"></span>
-        <div class="res-item" title="荧光菌">
+        <div class="res-item" title="荧光菌（-2F 菌谷层特产）">
           <span class="res-icon" data-svg="mushroom"></span>
           <span class="res-label">荧光菌</span>
-          <span class="res-val" id="res-mushroom">4</span>
+          <span class="res-val" id="res-mushroom">3</span>
         </div>
         <span class="res-sep"></span>
-        <div class="res-item" title="琥珀树汁（自由挂灯燃料）">
+        <div class="res-item" title="琥珀树汁（-1F 树根层产出 · 点灯与打通燃料）">
           <span class="res-icon" data-svg="sap"></span>
           <span class="res-label">树汁</span>
           <span class="res-val" id="res-sap">3</span>
         </div>
         <span class="res-sep"></span>
-        <div class="res-item" title="声波水晶">
+        <div class="res-item" title="声波水晶（-3F 暗河层特产）">
           <span class="res-icon" data-svg="crystal"></span>
           <span class="res-label">水晶</span>
           <span class="res-val" id="res-crystal">0</span>
         </div>
       </div>
 
-      <div class="synergy-row" aria-label="工具升级与跨层订单">
-        <button class="syn-chip glass" id="btn-tool-up" title="升级雕凿工具，扩大自由挖洞半径">
+      <div class="synergy-row" aria-label="工具升级与跨层联动">
+        <button class="syn-chip glass" id="btn-tool-up" title="升级雕凿工具，扩大层内自由挖洞半径">
           <span class="syn-svg" data-svg="carve"></span>
           <span id="chip-tool-text">柔光小铲 Lv.1</span>
         </button>
-        <button class="syn-chip glass" id="btn-order" title="交付 0F 地表旅人订单赚取金币">
+        <button class="syn-chip glass" id="btn-order" title="交付 0F 地表旅人跨层订单">
           <span class="syn-svg" data-svg="order"></span>
           <span id="chip-order-text">旅人订单</span>
         </button>
-        <span class="syn-chip glass static" id="chip-wonder" title="朝地下透出的微光挖掘，发现 7 处地心奇观">
-          <span class="syn-svg" data-svg="crystal"></span>
-          <span id="chip-wonder-text">奇观 0/7</span>
+        <span class="syn-chip glass static" id="chip-synergy" title="跨层连通与水力循环状态">
+          <span class="syn-svg" data-svg="connect"></span>
+          <span id="chip-synergy-text">已通 1/3 层</span>
         </span>
       </div>
     </div>
 
-    <!-- Top-Right: Sculpt Progress + Reset -->
+    <!-- Top-Right: Progress + Reset -->
     <div class="top-right-tools">
       <div class="brand-pill glass">
         <strong>地心微光</strong>
-        <span id="progress-badge">已雕 3% · 亮灯 0</span>
+        <span id="progress-badge">已通 1/3 层 · 亮灯 0</span>
       </div>
       <button class="icon-btn glass" id="btn-reset" title="重置进度" aria-label="重置进度">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -83,8 +83,8 @@
       </button>
     </div>
 
-    <!-- Right-Edge Compact Depth Ruler -->
-    <nav class="depth-ruler glass" aria-label="深度快捷视野">
+    <!-- Right-Edge 4-Tier Strata Depth Ruler -->
+    <nav class="depth-ruler glass" aria-label="分层快捷导航">
       <div class="ruler-track" aria-hidden="true">
         <div class="ruler-line"></div>
         <div class="lift-dot" id="lift-dot" title="当前视野深度"></div>
@@ -92,22 +92,23 @@
       <div class="depth-buttons" id="depth-buttons"></div>
     </nav>
 
-    <!-- Bottom Creative Dock: Freeform Carve / Place Lamp / Freeform Build / Pan View -->
+    <!-- Bottom Creative Dock: Carve / Connect Strata / Lamp / Build / Pan -->
     <div class="bottom-dock-wrap" id="bottom-dock-wrap">
-      <!-- Compact hint line above dock -->
       <div class="quest-pill glass" id="quest-bar">
         <span class="quest-dot"></span>
-        <span id="quest-text">先点树洞里的【琥珀挂灯】免费开灯，再在土层上按住拖动自由雕出你喜欢的地洞形状！</span>
+        <span id="quest-text">先点 -1F 树洞里的【琥珀挂灯】免费开灯，再按住泥土在 -1F 横向自由雕出你的洞窟！</span>
       </div>
 
-      <!-- Freeform Building Palette (shown only when "自由建造" tool is active!) -->
       <div class="build-palette glass" id="build-palette" hidden></div>
 
-      <!-- 4-Mode Creative Sculpting Dock -->
-      <div class="creative-dock glass" role="toolbar" aria-label="创作工具栏">
+      <div class="creative-dock glass" role="toolbar" aria-label="分层创作工具栏">
         <button class="dock-btn active" data-tool="carve" id="tool-carve">
           <span class="dock-svg" data-svg="carve"></span>
           <span>自由挖洞</span>
+        </button>
+        <button class="dock-btn" data-tool="connect" id="tool-connect">
+          <span class="dock-svg" data-svg="connect"></span>
+          <span>连接通道</span>
         </button>
         <button class="dock-btn" data-tool="lamp" id="tool-lamp">
           <span class="dock-svg" data-svg="lamp"></span>
@@ -124,7 +125,7 @@
       </div>
     </div>
 
-    <!-- Contextual Frosted-Glass Modal Drawer (Tool Upgrade / Traveler Orders) -->
+    <!-- Contextual Frosted-Glass Modal Drawer -->
     <section class="action-drawer glass" id="action-drawer" aria-live="polite">
       <div class="drawer-header">
         <div>

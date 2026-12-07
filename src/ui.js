@@ -1,7 +1,9 @@
 import {
+  BEDROCK_DIVIDERS,
   CARVE_TOOLS,
   FREEFORM_FACILITIES,
   RESOURCE_META,
+  STRATA_LAYERS,
   getActiveQuestText,
 } from './config.js';
 
@@ -13,16 +15,19 @@ const ICONS = {
   sap: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5C8.5 8.5 6.5 11.8 6.5 14.8a5.5 5.5 0 0 0 11 0c0-3-2-6.3-5.5-11.3Z"/><path d="M10 15.5a2 2 0 0 0 2 2"/></svg>`,
   crystal: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.5 18.5 9.5 12 21.5 5.5 9.5"/><path d="M5.5 9.5h13M12 2.5v19"/></svg>`,
   carve: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5c3 1 5 3 6 6"/><path d="M17 7L5 19"/><path d="M10 4l4 1-2 4"/></svg>`,
+  connect: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v18M16 3v18"/><path d="M8 7h8M8 12h8M8 17h8"/></svg>`,
   lamp: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.7.6 1 1.4 1 2.5h6c0-1.1.3-1.9 1-2.5A6 6 0 0 0 12 3Z"/></svg>`,
   build: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>`,
   pan: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18"/><path d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>`,
   order: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>`,
   surface: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2"/></svg>`,
-  shallow: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V11a8 8 0 0 1 16 0v9"/><path d="M8 20v-7a4 4 0 0 1 8 0v7"/></svg>`,
-  deep: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0"/><polygon points="12 3 15.5 8 12 12.5 8.5 8"/></svg>`,
+  layer1: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V11a8 8 0 0 1 16 0v9"/><path d="M8 20v-7a4 4 0 0 1 8 0v7"/></svg>`,
+  layer2: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13a8 8 0 0 1 16 0Z"/><path d="M10 13v6a2 2 0 0 0 4 0v-6"/><circle cx="9.5" cy="9.5" r="0.8" fill="currentColor"/><circle cx="14.5" cy="8.5" r="0.8" fill="currentColor"/></svg>`,
+  layer3: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0"/><polygon points="12 3 15.5 8 12 12.5 8.5 8"/></svg>`,
   sap_tap: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v7c0 3 4 4 4 7a4 4 0 0 1-8 0c0-3 4-4 4-7"/></svg>`,
   mushroom_bed: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13a7 7 0 0 1 14 0Z"/><path d="M10 13v6h4v-6"/></svg>`,
   moss_hollow: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19c1-8 5-13 9-13s8 5 9 13Z"/><circle cx="12" cy="14" r="3"/></svg>`,
+  snail_sanctuary: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18h14a3 3 0 0 0 3-3v-1"/><circle cx="11" cy="13" r="5"/><path d="M11 13a2 2 0 1 0 2-2"/></svg>`,
   crystal_rig: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 18 10 12 21 6 10"/><path d="M6 10h12"/></svg>`,
   waterwheel_pump: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/><path d="M12 5v14M5 12h14"/></svg>`,
 };
@@ -41,14 +46,13 @@ export function createUI({ sim, cameraRig }) {
   const toolUpText = document.getElementById('chip-tool-text');
   const orderBtn = document.getElementById('btn-order');
   const orderText = document.getElementById('chip-order-text');
-  const wonderChip = document.getElementById('chip-wonder');
-  const wonderText = document.getElementById('chip-wonder-text');
+  const synergyChip = document.getElementById('chip-synergy');
+  const synergyText = document.getElementById('chip-synergy-text');
   const progressBadge = document.getElementById('progress-badge');
 
   const depthButtonsContainer = document.getElementById('depth-buttons');
   const rulerTrack = document.querySelector('.ruler-track');
   const liftDot = document.getElementById('lift-dot');
-  const questBar = document.getElementById('quest-bar');
   const questText = document.getElementById('quest-text');
   const buildPalette = document.getElementById('build-palette');
   const dockWrap = document.getElementById('bottom-dock-wrap');
@@ -69,12 +73,14 @@ export function createUI({ sim, cameraRig }) {
   const prevRes = { gold: null, wood: null, mushroom: null, sap: null, crystal: null };
   const depthBtns = new Map();
 
-  // Right-edge depth bookmarks
+  // Right-edge 4-tier strata navigation
   const navItems = [
-    { key: 'surface', icon: 'surface', label: '0F 地表', sub: '晴日林间' },
-    { key: 'shallow', icon: 'shallow', label: '浅层地穴', sub: '树根与苔藓' },
-    { key: 'deep', icon: 'deep', label: '深层秘境', sub: '暗河与晶洞' },
+    { key: 'surface', layerId: 0, icon: 'surface', label: '0F 地表', sub: '晴日营地' },
+    { key: 'layer1', layerId: 1, icon: 'layer1', label: '-1F 树根层', sub: '树汁燃料' },
+    { key: 'layer2', layerId: 2, dividerId: 'div_1_2', icon: 'layer2', label: '-2F 菌谷层', sub: '荧光菌蜗牛' },
+    { key: 'layer3', layerId: 3, dividerId: 'div_2_3', icon: 'layer3', label: '-3F 暗河层', sub: '水晶与水力' },
   ];
+
   depthButtonsContainer.innerHTML = '';
   for (const item of navItems) {
     const btn = document.createElement('button');
@@ -88,14 +94,27 @@ export function createUI({ sim, cameraRig }) {
       </span>
     `;
     btn.addEventListener('click', () => {
-      sim.closeModal();
-      cameraRig.focusPreset(item.key);
-      render();
+      const unlocked = item.layerId === 0 || (sim.state.unlockedLayers || [1]).includes(item.layerId);
+      if (unlocked) {
+        sim.closeModal();
+        cameraRig.focusPreset(item.key);
+        render();
+      } else {
+        const nextDiv = sim.getNextLockedDivider();
+        const targetDivId =
+          item.dividerId && sim.state.unlockedLayers.includes(item.layerId - 1)
+            ? item.dividerId
+            : nextDiv
+            ? nextDiv.id
+            : item.dividerId;
+        cameraRig.focusPreset(item.layerId === 2 ? 'layer1' : 'layer2');
+        sim.openModal({ kind: 'connect_divider', dividerId: targetDivId, x: 0 });
+      }
     });
     depthButtonsContainer.appendChild(btn);
-    depthBtns.set(item.key, btn);
+    depthBtns.set(item.key, { btn, item });
   }
-  if (rulerTrack) rulerTrack.style.height = '136px';
+  if (rulerTrack) rulerTrack.style.height = '186px';
 
   // Creative Tool Dock handlers
   dockBtns.forEach((btn) => {
@@ -135,15 +154,18 @@ export function createUI({ sim, cameraRig }) {
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') sim.closeModal();
     if (e.key === '1') sim.setActiveTool('carve');
-    if (e.key === '2') sim.setActiveTool('lamp');
-    if (e.key === '3') sim.setActiveTool('build');
-    if (e.key === '4') sim.setActiveTool('pan');
+    if (e.key === '2') sim.setActiveTool('connect');
+    if (e.key === '3') sim.setActiveTool('lamp');
+    if (e.key === '4') sim.setActiveTool('build');
+    if (e.key === '5') sim.setActiveTool('pan');
   });
 
   function syncDepthTheme(zone) {
-    hudRoot.dataset.layer = zone === 'surface' ? '0' : zone === 'shallow' ? '-1' : '-2';
-    for (const [key, btn] of depthBtns.entries()) {
-      btn.classList.toggle('active', key === zone);
+    // Keep warm light frosted glass while 0F sky sits behind the top HUD; switch to dark moss/cerulean underground!
+    hudRoot.dataset.layer =
+      zone === 'surface' || zone === 'layer1' ? '0' : zone === 'layer2' ? '-1' : '-2';
+    for (const [key, entry] of depthBtns.entries()) {
+      entry.btn.classList.toggle('active', key === zone);
     }
   }
 
@@ -161,28 +183,49 @@ export function createUI({ sim, cameraRig }) {
       .join('');
   }
 
+  let lastPaletteHtml = '';
   function renderBuildPalette() {
     const show = sim.activeTool === 'build' && !sim.selectedModal;
     buildPalette.hidden = !show;
     if (!show) return;
 
-    buildPalette.innerHTML = Object.values(FREEFORM_FACILITIES)
+    const unlocked = sim.state.unlockedLayers || [1];
+
+    const html = Object.values(FREEFORM_FACILITIES)
       .map((def) => {
-        const active = sim.buildSelection === def.id;
-        const affordable = sim.canAfford(def.cost);
-        return `<button class="pal-item ${active ? 'active' : ''} ${affordable ? '' : 'lack'}" data-fac="${def.id}" title="${def.desc}">
+        const isUnlocked = unlocked.includes(def.layer);
+        const active = isUnlocked && sim.buildSelection === def.id;
+        const affordable = isUnlocked && sim.canAfford(def.cost);
+        return `<button class="pal-item ${active ? 'active' : ''} ${affordable ? '' : 'lack'} ${isUnlocked ? '' : 'locked'}" data-fac="${def.id}" title="${def.desc}">
           <span class="pal-svg">${ICONS[def.id] || ''}</span>
           <span class="pal-meta">
-            <strong>${def.name}</strong>
-            <span class="pal-costs">${renderCostChips(def.cost)}</span>
+            <span class="pal-title-row">
+              <strong>${def.name}</strong>
+              <span class="pal-layer-badge">${def.layerLabel}</span>
+            </span>
+            <span class="pal-costs">${isUnlocked ? renderCostChips(def.cost) : `<span class="pal-lock-hint">需先连通 -${def.layer}F</span>`}</span>
           </span>
         </button>`;
       })
       .join('');
 
+    if (html === lastPaletteHtml) return;
+    lastPaletteHtml = html;
+    buildPalette.innerHTML = html;
+
     buildPalette.querySelectorAll('[data-fac]').forEach((b) => {
       b.addEventListener('click', () => {
-        sim.setBuildSelection(b.getAttribute('data-fac'));
+        const facId = b.getAttribute('data-fac');
+        const def = FREEFORM_FACILITIES[facId];
+        if (!def) return;
+        if (!unlocked.includes(def.layer)) {
+          const nextDiv = sim.getNextLockedDivider();
+          if (nextDiv) {
+            sim.openModal({ kind: 'connect_divider', dividerId: nextDiv.id, x: 0 });
+          }
+          return;
+        }
+        sim.setBuildSelection(facId);
       });
     });
   }
@@ -198,13 +241,57 @@ export function createUI({ sim, cameraRig }) {
     dockWrap.classList.add('hidden');
     drawer.classList.add('open');
 
-    if (m.kind === 'tool') {
+    if (m.kind === 'connect_divider') {
+      const div =
+        BEDROCK_DIVIDERS.find((d) => d.id === m.dividerId) ||
+        sim.getNextLockedDivider() ||
+        BEDROCK_DIVIDERS[0];
+      const unlocked = sim.state.unlockedLayers || [1];
+      const fromUnlocked = unlocked.includes(div.fromLayer);
+      const alreadyUnlockedTo = unlocked.includes(div.toLayer);
+      const cost = alreadyUnlockedTo
+        ? { wood: Math.round(div.cost.wood * 0.6), gold: Math.round(div.cost.gold * 0.6) }
+        : div.cost;
+      const canInstall = fromUnlocked && sim.canAfford(cost);
+      const xPos = typeof m.x === 'number' ? m.x : div.defaultX;
+      const toLayer = STRATA_LAYERS[div.toLayer];
+
+      drawerTitle.textContent = alreadyUnlockedTo
+        ? `增设垂直通道 · ${div.name}`
+        : `打通硬岩隔层 · ${div.name}`;
+      drawerSub.textContent = !fromUnlocked
+        ? `需先架设上一级通道连通 -${div.fromLayer}F 层`
+        : `-${div.fromLayer}F ↔ -${div.toLayer}F · ${toLayer.title} · 横向位置 X=${xPos.toFixed(1)}`;
+
+      drawerBody.innerHTML = `<div class="inspect-row">
+        <div class="inspect-info">
+          <span class="build-icon lg">${ICONS.connect}</span>
+          <p class="build-desc">${div.desc}</p>
+        </div>
+        <div class="inspect-actions">
+          <button class="act-btn ${canInstall ? 'primary' : 'disabled'}" id="act-install-conn">
+            <span class="svg-sm">${ICONS.connect}</span>
+            <span>${!fromUnlocked ? `需先通 -${div.fromLayer}F` : alreadyUnlockedTo ? '增设竖井梯道' : `架设并解锁 -${div.toLayer}F`}</span>
+            <span class="inline-costs">${renderCostChips(cost)}</span>
+          </button>
+        </div>
+      </div>`;
+
+      const b = document.getElementById('act-install-conn');
+      if (b && canInstall) {
+        b.addEventListener('click', () => {
+          if (sim.installConnector(div.id, xPos)) {
+            cameraRig.focusPreset(`layer${div.toLayer}`);
+          }
+        });
+      }
+    } else if (m.kind === 'tool') {
       const tool = sim.getToolConfig();
       const canUp = tool.nextCost ? sim.canAfford(tool.nextCost) : false;
       const next = CARVE_TOOLS[tool.level + 1];
 
       drawerTitle.textContent = `雕刻工具升级 · ${tool.name} (Lv.${tool.level})`;
-      drawerSub.textContent = `当前自由雕凿半径 ${tool.brushRadius.toFixed(2)} · 升级后雕洞更宽敞圆润`;
+      drawerSub.textContent = `当前层内自由雕凿半径 ${tool.brushRadius.toFixed(2)} · 升级后雕洞更宽敞圆润`;
 
       const actHtml = tool.nextCost
         ? `<button class="act-btn ${canUp ? 'primary' : 'disabled'}" id="act-up-tool">
@@ -228,7 +315,7 @@ export function createUI({ sim, cameraRig }) {
       const ord = sim.getActiveOrder();
       const canDel = sim.canAfford(ord.req);
       drawerTitle.textContent = `地表旅人订单 · ${ord.guest}`;
-      drawerSub.textContent = `已完成 ${sim.state.ordersCompleted || 0} 单 · 卖出你亲手开拓的地心特产`;
+      drawerSub.textContent = `已完成 ${sim.state.ordersCompleted || 0} 单 · 卖出各分层运往地表的特产`;
 
       drawerBody.innerHTML = `<div class="inspect-row">
         <div class="inspect-info">
@@ -271,7 +358,9 @@ export function createUI({ sim, cameraRig }) {
 
     const tool = sim.getToolConfig();
     const toolReady = Boolean(tool.nextCost && sim.canAfford(tool.nextCost));
-    toolUpText.textContent = toolReady ? `升级 ${CARVE_TOOLS[tool.level + 1].name}` : `${tool.name} Lv.${tool.level}`;
+    toolUpText.textContent = toolReady
+      ? `升级 ${CARVE_TOOLS[tool.level + 1].name}`
+      : `${tool.name} Lv.${tool.level}`;
     toolUpBtn.classList.toggle('ready', toolReady);
 
     const ord = sim.getActiveOrder();
@@ -279,12 +368,37 @@ export function createUI({ sim, cameraRig }) {
     orderText.textContent = ordReady ? `交付订单 +${ord.rewardGold}金` : `旅人订单 · ${ord.guest}`;
     orderBtn.classList.toggle('ready', ordReady);
 
+    const unlocked = sim.state.unlockedLayers || [1];
+    const unlockedCount = unlocked.length;
     const disc = (sim.state.discoveredWonders || []).length;
-    wonderText.textContent = sim.isWaterPumping() ? `奇观 ${disc}/7 · 水力 ×2` : `奇观 ${disc}/7`;
-    wonderChip.classList.toggle('active-water', sim.isWaterPumping() || disc > 0);
+    const pumping = sim.isWaterPumping();
 
-    progressBadge.textContent = `已雕 ${sim.state.carvedAreaPct || 3}% · 亮灯 ${sim.getLitCount()}`;
+    if (synergyText) {
+      if (pumping) {
+        synergyText.textContent = `已通 ${unlockedCount}/3 层 · 水力泵水 ×2`;
+      } else if (sim.state.sunBuffTimer > 0) {
+        synergyText.textContent = `已通 ${unlockedCount}/3 层 · 阳光滋养 ×1.6`;
+      } else {
+        synergyText.textContent = `已通 ${unlockedCount}/3 层 · 奇观 ${disc}/7`;
+      }
+    }
+    if (synergyChip) {
+      synergyChip.classList.toggle('active-water', pumping);
+      synergyChip.classList.toggle('lit', !pumping && sim.state.sunBuffTimer > 0);
+    }
+
+    progressBadge.textContent = `已通 ${unlockedCount}/3 层 · 亮灯 ${sim.getLitCount()}`;
     questText.textContent = getActiveQuestText(sim.state, sim.activeTool);
+
+    // Update depth ruler lock status
+    for (const { btn, item } of depthBtns.values()) {
+      const isUnlocked = item.layerId === 0 || unlocked.includes(item.layerId);
+      btn.classList.toggle('locked', !isUnlocked);
+      const small = btn.querySelector('small');
+      if (small) {
+        small.textContent = isUnlocked ? item.sub : '待架设通道';
+      }
+    }
 
     dockBtns.forEach((b) => {
       b.classList.toggle('active', b.getAttribute('data-tool') === sim.activeTool);
@@ -297,7 +411,7 @@ export function createUI({ sim, cameraRig }) {
 
   function updateDepthDot(normDepth) {
     if (!liftDot) return;
-    const pct = 14 + normDepth * 72;
+    const pct = 10 + normDepth * 80;
     liftDot.style.top = `${pct.toFixed(1)}%`;
   }
 
