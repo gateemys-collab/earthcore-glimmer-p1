@@ -1,0 +1,694 @@
+import * as THREE from 'three';
+import {
+  BUILD_PLOTS,
+  BUILDINGS,
+  CAMPFIRE_POS,
+  ELEVATOR_CYCLE_SECONDS,
+  INITIAL_STATE,
+  INITIAL_STRUCTURES,
+  LAYER_Y,
+  SHAFT_POS,
+  STORAGE_KEY,
+} from './config.js';
+import { createPlotRingTexture } from './textures.js';
+import { createCampCabin, createCurioShop, createLumberCamp } from './models/surface.js';
+import { createMossHollow, createMushroomBed, createRootCollector } from './models/cavern.js';
+import { animateResident, createShroomkin, createSurfaceArtisan } from './models/characters.js';
+
+function easeOutBack(t) {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+}
+
+function smoothstep(t) {
+  const x = Math.max(0, Math.min(1, t));
+  return x * x * (3 - 2 * x);
+}
+
+function cloneDefaultState() {
+  const plots = {};
+  for (const s of INITIAL_STRUCTURES) {
+    plots[s.slotId] = {
+      slotId: s.slotId,
+      layer: s.layer,
+      type: s.type,
+      level: s.level || 1,
+      fixed: true,
+    };
+  }
+  for (const p of BUILD_PLOTS) {
+    if (p.starterType) {
+      plots[p.slotId] = {
+        slotId: p.slotId,
+        layer: p.layer,
+        type: p.starterType,
+        level: 1,
+        fixed: false,
+      };
+    }
+  }
+  return {
+    resources: { ...INITIAL_STATE.resources },
+    elevatorPending: { ...INITIAL_STATE.elevatorPending },
+    plots,
+    manualHarvests: 0,
+    visitedCavern: false,
+  };
+}
+
+function loadSavedState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return cloneDefaultState();
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.resources || !parsed.plots) {
+      return cloneDefaultState();
+    }
+    const base = cloneDefaultState();
+    return {
+      resources: { ...base.resources, ...parsed.resources },
+      elevatorPending: { ...base.elevatorPending, ...(parsed.elevatorPending || {}) },
+      plots: { ...parsed.plots },
+      manualHarvests: parsed.manualHarvests || 0,
+      visitedCavern: Boolean(parsed.visitedCavern),
+    };
+  } catch {
+    return cloneDefaultState();
+  }
+}
+
+export function createSimulation({ mats, surfaceGroup, cavernGroup, shaft, onStateChange, onFloatingText }) {
+  const state = loadSavedState();
+
+  const surfaceInteractive = [];
+  const cavernInteractive = [];
+  const plotRecords = new Map(); // slotId -> { def, padGroup, ringMesh, ringMat, buildingGroup, bounceAnim, spawnAnim }
+  const residents = [];
+
+  const ringTexSurface = createPlotRingTexture('255, 241, 200');
+  const ringTexCavern = createPlotRingTexture('152, 236, 208');
+
+  function createBuildingMesh(type) {
+    switch (type) {
+      case 'lumber_camp':
+        return createLumberCamp(mats);
+      case 'curio_shop':
+        return createCurioShop(mats);
+      case 'camp_cabin':
+        return createCampCabin(mats);
+      case 'mushroom_bed':
+        return createMushroomBed(mats);
+      case 'root_collector':
+        return createRootCollector(mats);
+      case 'moss_hollow':
+        return createMossHollow(mats);
+      default:
+        return new THREE.Group();
+    }
+  }
+
+  function registerInteractive(obj, meta) {
+    obj.traverse((c) => {
+      if (c.isMesh) {
+        c.userData.interactive = meta;
+      }
+    });
+    if (meta.layer === 0) surfaceInteractive.push(obj);
+    else cavernInteractive.push(obj);
+  }
+
+  function createEmptyPlotVisual(def) {
+    const group = new THREE.Group();
+    group.position.set(def.x, 0, def.z);
+    group.rotation.y = def.rotY || 0;
+
+    // Delicate stone rim pad (subtle so grass / moss breathes around it)
+    const baseMat = def.layer === 0 ? mats.cobbleWarm : mats.cavernRockMid;
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(def.radius * 0.62, def.radius * 0.7, 0.14, 10), baseMat);
+    disc.position.y = 0.07;
+    disc.receiveShadow = true;
+    group.add(disc);
+
+    // Soft pulsing luminous ring cleanly elevated above the pad
+    const ringMat = new THREE.MeshBasicMaterial({
+      map: def.layer === 0 ? ringTexSurface : ringTexCavern,
+      transparent: true,
+      opacity: def.layer === 0 ? 0.88 : 0.94,
+      depthWrite: false,
+      blending: def.layer === -1 ? THREE.AdditiveBlending : THREE.NormalBlending,
+      side: THREE.DoubleSide,
+    });
+    const ringMesh = new THREE.Mesh(new THREE.PlaneGeometry(def.radius * 2.15, def.radius * 2.15), ringMat);
+    ringMesh.rotation.x = -Math.PI / 2;
+    ringMesh.position.y = 0.18;
+    ringMesh.renderOrder = 3;
+    group.add(ringMesh);
+
+    // Invisible generous hit cylinder for comfortable mobile touch picking
+    const hitMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(def.radius * 1.05, def.radius * 1.05, 1.5, 8),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitMesh.position.y = 0.75;
+    group.add(hitMesh);
+
+    const parent = def.layer === 0 ? surfaceGroup : cavernGroup;
+    parent.add(group);
+
+    registerInteractive(group, { kind: 'slot', slotId: def.slotId, layer: def.layer });
+
+    return { group, ringMesh, ringMat, disc };
+  }
+
+  function mountBuildingOnRecord(rec, type, animateSpawn = false) {
+    if (rec.buildingGroup) {
+      rec.padGroup.remove(rec.buildingGroup);
+      rec.buildingGroup = null;
+    }
+    const mesh = createBuildingMesh(type);
+    mesh.position.y = 0.02;
+    rec.padGroup.add(mesh);
+    rec.buildingGroup = mesh;
+    if (rec.ringMesh) rec.ringMesh.visible = false;
+    if (rec.disc) rec.disc.visible = false;
+
+    registerInteractive(mesh, { kind: 'slot', slotId: rec.def.slotId, layer: rec.def.layer });
+
+    if (animateSpawn) {
+      mesh.scale.setScalar(0.01);
+      rec.spawnAnim = { elapsed: 0, duration: 0.52 };
+    } else {
+      mesh.scale.setScalar(1);
+      rec.spawnAnim = null;
+    }
+  }
+
+  // Initialize fixed structures + buildable plots
+  for (const s of INITIAL_STRUCTURES) {
+    const padGroup = new THREE.Group();
+    padGroup.position.set(s.x, 0, s.z);
+    padGroup.rotation.y = s.rotY || 0;
+    const parent = s.layer === 0 ? surfaceGroup : cavernGroup;
+    parent.add(padGroup);
+
+    const rec = {
+      def: { ...s, radius: 2.3 },
+      padGroup,
+      ringMesh: null,
+      ringMat: null,
+      disc: null,
+      buildingGroup: null,
+      spawnAnim: null,
+      bounceAnim: null,
+    };
+    plotRecords.set(s.slotId, rec);
+    const saved = state.plots[s.slotId];
+    if (saved) mountBuildingOnRecord(rec, saved.type, false);
+  }
+
+  for (const p of BUILD_PLOTS) {
+    const visual = createEmptyPlotVisual(p);
+    const rec = {
+      def: p,
+      padGroup: visual.group,
+      ringMesh: visual.ringMesh,
+      ringMat: visual.ringMat,
+      disc: visual.disc,
+      buildingGroup: null,
+      spawnAnim: null,
+      bounceAnim: null,
+    };
+    plotRecords.set(p.slotId, rec);
+    const saved = state.plots[p.slotId];
+    if (saved) {
+      mountBuildingOnRecord(rec, saved.type, false);
+    }
+  }
+
+  // ---------- AUTONOMOUS RESIDENTS ----------
+  function spawnResident(layer, variant, homeSlotId = null) {
+    const mesh =
+      layer === 0
+        ? createSurfaceArtisan(mats, variant)
+        : createShroomkin(mats, variant);
+    const parent = layer === 0 ? surfaceGroup : cavernGroup;
+    parent.add(mesh);
+
+    const startX = layer === 0 ? (variant % 2 === 0 ? -5.8 : 5.4) : (variant % 2 === 0 ? -4.2 : 4.2);
+    const startZ = layer === 0 ? 1.8 : 1.5;
+    mesh.position.set(startX, 0.05, startZ);
+
+    const r = {
+      layer,
+      mesh,
+      variant,
+      homeSlotId,
+      phase: Math.random() * Math.PI * 2,
+      speed: 2.35 + (variant % 3) * 0.25,
+      mode: 'to_source', // to_source | harvest_pause | to_dropoff | idle_rest
+      timer: 0,
+      moving: true,
+      carrying: false,
+      targetPos: new THREE.Vector3(startX, 0.05, startZ),
+      targetSlotId: null,
+    };
+    pickNextDestination(r);
+    residents.push(r);
+    return r;
+  }
+
+  function getLayerSlotsOfTypes(layer, types) {
+    const list = [];
+    for (const [slotId, data] of Object.entries(state.plots)) {
+      if (!data || data.layer !== layer) continue;
+      if (types.includes(data.type)) {
+        const rec = plotRecords.get(slotId);
+        if (rec) list.push({ slotId, data, rec });
+      }
+    }
+    return list;
+  }
+
+  function pickNextDestination(r) {
+    if (r.layer === 0) {
+      const lumbers = getLayerSlotsOfTypes(0, ['lumber_camp']);
+      const shops = getLayerSlotsOfTypes(0, ['curio_shop']);
+      if (r.mode === 'to_source') {
+        const chosen = lumbers.length ? lumbers[Math.floor(Math.random() * lumbers.length)] : null;
+        if (chosen) {
+          r.targetPos.set(chosen.rec.def.x + 1.8, 0.05, chosen.rec.def.z + 1.3);
+          r.targetSlotId = chosen.slotId;
+        } else {
+          r.targetPos.set(CAMPFIRE_POS.x + 1.6, 0.05, CAMPFIRE_POS.z);
+        }
+        r.carrying = false;
+        r.moving = true;
+      } else if (r.mode === 'to_dropoff') {
+        // Alternate delivering to Central Shaft or Curio Shop
+        const goShop = Math.random() > 0.35 && shops.length > 0;
+        if (goShop) {
+          const shop = shops[Math.floor(Math.random() * shops.length)];
+          r.targetPos.set(shop.rec.def.x - 1.9, 0.05, shop.rec.def.z + 1.5);
+        } else {
+          r.targetPos.set(SHAFT_POS.x + (Math.random() - 0.5) * 2.2, 0.05, SHAFT_POS.z + 2.65);
+        }
+        r.carrying = true;
+        r.moving = true;
+      } else if (r.mode === 'idle_rest') {
+        // Rest warmly near the campfire!
+        const ang = Math.random() * Math.PI * 2;
+        r.targetPos.set(CAMPFIRE_POS.x + Math.cos(ang) * 1.9, 0.05, CAMPFIRE_POS.z + Math.sin(ang) * 1.7);
+        r.carrying = false;
+        r.moving = true;
+      }
+    } else {
+      // -1F Shroomkin shuttle between Mushroom Beds / Root Collectors <-> Central Shaft Dock
+      const producers = getLayerSlotsOfTypes(-1, ['mushroom_bed', 'root_collector']);
+      const hollows = getLayerSlotsOfTypes(-1, ['moss_hollow']);
+      if (r.mode === 'to_source') {
+        if (producers.length) {
+          const chosen = producers[Math.floor(Math.random() * producers.length)];
+          const dirX = chosen.rec.def.x > 0 ? -1.65 : 1.65;
+          r.targetPos.set(chosen.rec.def.x + dirX, 0.05, chosen.rec.def.z + 1.15);
+          r.targetSlotId = chosen.slotId;
+        } else {
+          r.targetPos.set(-4.5, 0.05, 1.5);
+        }
+        r.carrying = false;
+        r.moving = true;
+      } else if (r.mode === 'to_dropoff') {
+        r.targetPos.set(SHAFT_POS.x + (Math.random() - 0.5) * 2.4, 0.05, SHAFT_POS.z + 2.75);
+        r.carrying = true;
+        r.moving = true;
+      } else if (r.mode === 'idle_rest') {
+        if (hollows.length) {
+          const h = hollows[Math.floor(Math.random() * hollows.length)];
+          r.targetPos.set(h.rec.def.x, 0.05, h.rec.def.z + 2.35);
+        } else {
+          r.targetPos.set(SHAFT_POS.x + (r.variant % 2 === 0 ? -2.8 : 2.8), 0.05, SHAFT_POS.z + 2.6);
+        }
+        r.carrying = false;
+        r.moving = true;
+      }
+    }
+  }
+
+  // Base residents: 2 on 0F, 2 on -1F, plus 1 per built cabin/moss_hollow
+  function syncResidents() {
+    const desired0 = 2 + getLayerSlotsOfTypes(0, ['camp_cabin']).length;
+    const desired1 = 2 + getLayerSlotsOfTypes(-1, ['moss_hollow']).length;
+
+    const current0 = residents.filter((r) => r.layer === 0).length;
+    const current1 = residents.filter((r) => r.layer === -1).length;
+
+    for (let i = current0; i < desired0; i++) spawnResident(0, i);
+    for (let i = current1; i < desired1; i++) spawnResident(-1, i);
+  }
+  syncResidents();
+
+  // ---------- ECONOMY, BUILDING & ELEVATOR LOOP ----------
+  let selectedSlotId = null;
+  let saveTimer = 0;
+  let prodAccum = { wood: 0, mushroom: 0, sap: 0, gold: 0 };
+  let elevatorTimer = 2.0; // Start near 0F ready to descend soon
+  let elevatorPhase = 'top_dock'; // top_dock | descending | bottom_dock | ascending
+  let elevatorHasCargo = false;
+  let elevatorCarry = { mushroom: 0, sap: 0 };
+  let elevatorNormDepth = 0;
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  function getEfficiencyMultiplier(layer) {
+    const houses = getLayerSlotsOfTypes(layer, layer === 0 ? ['camp_cabin'] : ['moss_hollow']);
+    const totalLevels = houses.reduce((sum, h) => sum + (h.data.level || 1), 0);
+    return 1 + totalLevels * 0.15;
+  }
+
+  function getUpgradeCost(type, currentLevel) {
+    const def = BUILDINGS[type];
+    if (!def || !def.upgradeBase) return null;
+    const mult = Math.pow(1.55, currentLevel - 1);
+    const cost = {};
+    for (const [k, v] of Object.entries(def.upgradeBase)) {
+      cost[k] = Math.round(v * mult);
+    }
+    return cost;
+  }
+
+  function canAfford(cost) {
+    if (!cost) return false;
+    for (const [k, v] of Object.entries(cost)) {
+      if ((state.resources[k] || 0) < v) return false;
+    }
+    return true;
+  }
+
+  function spend(cost) {
+    for (const [k, v] of Object.entries(cost)) {
+      state.resources[k] = Math.max(0, (state.resources[k] || 0) - v);
+    }
+  }
+
+  function emitFloatAtSlot(slotId, text, color) {
+    const rec = plotRecords.get(slotId);
+    if (!rec || !onFloatingText) return;
+    const worldPos = new THREE.Vector3(rec.def.x, LAYER_Y[rec.def.layer] + 2.6, rec.def.z);
+    onFloatingText(worldPos, text, color, rec.def.layer);
+  }
+
+  function buildOnSlot(slotId, type) {
+    const rec = plotRecords.get(slotId);
+    const def = BUILDINGS[type];
+    if (!rec || !def || state.plots[slotId]) return false;
+    if (def.layer !== rec.def.layer) return false;
+    if (!canAfford(def.cost)) return false;
+
+    spend(def.cost);
+    state.plots[slotId] = {
+      slotId,
+      layer: rec.def.layer,
+      type,
+      level: 1,
+      fixed: false,
+    };
+
+    mountBuildingOnRecord(rec, type, true);
+    syncResidents();
+    emitFloatAtSlot(slotId, `建成 ${def.name}`, '#f2d07b');
+    saveState();
+    if (onStateChange) onStateChange();
+    return true;
+  }
+
+  function upgradeSlot(slotId) {
+    const slot = state.plots[slotId];
+    const rec = plotRecords.get(slotId);
+    if (!slot || !rec) return false;
+    const cost = getUpgradeCost(slot.type, slot.level || 1);
+    if (!canAfford(cost)) return false;
+
+    spend(cost);
+    slot.level = (slot.level || 1) + 1;
+    rec.bounceAnim = { elapsed: 0, duration: 0.36 };
+    emitFloatAtSlot(slotId, `升至 Lv.${slot.level}`, '#f5d47a');
+    saveState();
+    if (onStateChange) onStateChange();
+    return true;
+  }
+
+  function harvestSlot(slotId) {
+    const slot = state.plots[slotId];
+    const rec = plotRecords.get(slotId);
+    if (!slot || !rec) return false;
+    const def = BUILDINGS[slot.type];
+    if (!def || !def.produces) return false;
+
+    const amount = (def.clickYield || 1) * (slot.level || 1);
+    state.resources[def.produces] = (state.resources[def.produces] || 0) + amount;
+    state.manualHarvests += 1;
+    rec.bounceAnim = { elapsed: 0, duration: 0.28 };
+
+    const labelMap = { wood: '木材', mushroom: '荧光菌', sap: '树汁', gold: '金币' };
+    const colorMap = { wood: '#e7c18c', mushroom: '#8be8cc', sap: '#ffcb72', gold: '#ffd66b' };
+    emitFloatAtSlot(slotId, `+${amount} ${labelMap[def.produces]}`, colorMap[def.produces]);
+
+    saveState();
+    if (onStateChange) onStateChange();
+    return true;
+  }
+
+  function selectSlot(slotId) {
+    selectedSlotId = slotId;
+    if (onStateChange) onStateChange();
+  }
+
+  function markVisitedCavern() {
+    if (!state.visitedCavern) {
+      state.visitedCavern = true;
+      saveState();
+      if (onStateChange) onStateChange();
+    }
+  }
+
+  function resetProgress() {
+    localStorage.removeItem(STORAGE_KEY);
+    window.location.reload();
+  }
+
+  function updateElevator(dt) {
+    elevatorTimer = (elevatorTimer + dt) % ELEVATOR_CYCLE_SECONDS;
+    const t = elevatorTimer;
+
+    // 0..3.5 top dock | 3.5..7.5 descend | 7.5..11.0 bottom dock | 11.0..15.0 ascend
+    let nextPhase = elevatorPhase;
+    if (t < 3.5) {
+      nextPhase = 'top_dock';
+      elevatorNormDepth = 0;
+    } else if (t < 7.5) {
+      nextPhase = 'descending';
+      elevatorNormDepth = smoothstep((t - 3.5) / 4.0);
+    } else if (t < 11.0) {
+      nextPhase = 'bottom_dock';
+      elevatorNormDepth = 1;
+    } else {
+      nextPhase = 'ascending';
+      elevatorNormDepth = 1 - smoothstep((t - 11.0) / 4.0);
+    }
+
+    if (nextPhase !== elevatorPhase) {
+      if (nextPhase === 'bottom_dock') {
+        // Load waiting subterranean resources onto elevator crates!
+        const mLoad = Math.max(1, Math.min(8, Math.floor(state.elevatorPending.mushroom + 1)));
+        const sLoad = Math.min(6, Math.floor(state.elevatorPending.sap));
+        state.elevatorPending.mushroom = Math.max(0, state.elevatorPending.mushroom - mLoad);
+        state.elevatorPending.sap = Math.max(0, state.elevatorPending.sap - sLoad);
+        elevatorCarry = { mushroom: mLoad, sap: sLoad };
+        elevatorHasCargo = mLoad + sLoad > 0;
+      } else if (nextPhase === 'top_dock') {
+        // Arrived back at 0F! Settle subterranean cargo into Gold via Curio Shop
+        if (elevatorHasCargo) {
+          const shopCount = Math.max(1, getLayerSlotsOfTypes(0, ['curio_shop']).length);
+          const goldEarned = Math.round((elevatorCarry.mushroom * 2 + elevatorCarry.sap * 4) * (0.9 + shopCount * 0.2));
+          if (goldEarned > 0) {
+            state.resources.gold += goldEarned;
+            if (onFloatingText) {
+              onFloatingText(
+                new THREE.Vector3(SHAFT_POS.x, 4.4, SHAFT_POS.z),
+                `升降梯结算 +${goldEarned} 金币`,
+                '#ffe07d',
+                0
+              );
+            }
+            if (onStateChange) onStateChange();
+          }
+          elevatorCarry = { mushroom: 0, sap: 0 };
+          elevatorHasCargo = false;
+        }
+      }
+      elevatorPhase = nextPhase;
+    }
+  }
+
+  function updateProduction(dt) {
+    const mult0 = getEfficiencyMultiplier(0);
+    const mult1 = getEfficiencyMultiplier(-1);
+    let changed = false;
+
+    for (const slot of Object.values(state.plots)) {
+      if (!slot) continue;
+      const def = BUILDINGS[slot.type];
+      if (!def || !def.produces || !def.ratePerMin) continue;
+      const mult = slot.layer === 0 ? mult0 : mult1;
+      const perSec = (def.ratePerMin / 60) * (slot.level || 1) * mult;
+      prodAccum[def.produces] += perSec * dt;
+    }
+
+    for (const key of ['wood', 'mushroom', 'sap', 'gold']) {
+      if (prodAccum[key] >= 1) {
+        const whole = Math.floor(prodAccum[key]);
+        prodAccum[key] -= whole;
+        state.resources[key] += whole;
+        if (key === 'mushroom' || key === 'sap') {
+          state.elevatorPending[key] = Math.min(20, (state.elevatorPending[key] || 0) + whole);
+        }
+        changed = true;
+      }
+    }
+
+    if (changed && onStateChange) onStateChange();
+  }
+
+  function updateResidents(elapsed, dt) {
+    const tmpDir = new THREE.Vector3();
+    for (const r of residents) {
+      if (r.moving) {
+        tmpDir.subVectors(r.targetPos, r.mesh.position);
+        tmpDir.y = 0;
+        const dist = tmpDir.length();
+        if (dist < 0.22) {
+          r.moving = false;
+          r.timer = 1.4 + Math.random() * 1.4;
+          if (r.mode === 'to_source') {
+            r.mode = 'harvest_pause';
+          } else if (r.mode === 'to_dropoff') {
+            r.carrying = false;
+            // Small delivery bonus into shaft buffer or gold
+            if (r.layer === -1) {
+              state.elevatorPending.mushroom = Math.min(20, (state.elevatorPending.mushroom || 0) + 0.5);
+            }
+            r.mode = Math.random() > 0.65 ? 'idle_rest' : 'to_source';
+            if (r.mode === 'idle_rest') pickNextDestination(r);
+          } else if (r.mode === 'idle_rest') {
+            r.timer = 2.6 + Math.random() * 2.0;
+          }
+        } else {
+          tmpDir.divideScalar(dist);
+          const step = Math.min(dist, r.speed * dt);
+          r.mesh.position.x += tmpDir.x * step;
+          r.mesh.position.z += tmpDir.z * step;
+          const desiredYaw = Math.atan2(tmpDir.x, tmpDir.z);
+          let diff = desiredYaw - r.mesh.rotation.y;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          r.mesh.rotation.y += diff * Math.min(1, dt * 10);
+        }
+      } else {
+        r.timer -= dt;
+        if (r.timer <= 0) {
+          if (r.mode === 'harvest_pause') {
+            r.mode = 'to_dropoff';
+            pickNextDestination(r);
+          } else {
+            r.mode = 'to_source';
+            pickNextDestination(r);
+          }
+        }
+      }
+
+      animateResident(r.mesh, elapsed, r);
+    }
+  }
+
+  function updateVisuals(elapsed, dt) {
+    for (const [slotId, rec] of plotRecords.entries()) {
+      // Pulse empty plot rings
+      if (rec.ringMesh && rec.ringMesh.visible) {
+        const isSel = selectedSlotId === slotId;
+        const pulse = 1 + Math.sin(elapsed * 2.8 + rec.def.x) * (isSel ? 0.08 : 0.045);
+        rec.ringMesh.scale.setScalar(isSel ? pulse * 1.12 : pulse);
+        rec.ringMesh.rotation.z = elapsed * (isSel ? 0.45 : 0.14);
+        rec.ringMat.opacity = isSel ? 1.0 : 0.62 + 0.24 * Math.sin(elapsed * 2.8 + rec.def.z);
+      }
+
+      // Elastic scale-in build animation (0 -> 1)
+      if (rec.spawnAnim && rec.buildingGroup) {
+        rec.spawnAnim.elapsed += dt;
+        const t = Math.min(1, rec.spawnAnim.elapsed / rec.spawnAnim.duration);
+        const s = Math.max(0.01, easeOutBack(t));
+        rec.buildingGroup.scale.set(s, s, s);
+        if (t >= 1) {
+          rec.buildingGroup.scale.set(1, 1, 1);
+          rec.spawnAnim = null;
+        }
+      } else if (rec.bounceAnim && rec.buildingGroup) {
+        rec.bounceAnim.elapsed += dt;
+        const t = Math.min(1, rec.bounceAnim.elapsed / rec.bounceAnim.duration);
+        const wave = Math.sin(t * Math.PI);
+        rec.buildingGroup.scale.set(1 + wave * 0.11, 1 - wave * 0.1 + Math.sin(t * Math.PI * 2) * 0.06, 1 + wave * 0.11);
+        if (t >= 1) {
+          rec.buildingGroup.scale.set(1, 1, 1);
+          rec.bounceAnim = null;
+        }
+      }
+
+      // Per-building custom animations (chimney smoke, glowing mushroom pulse, falling sap droplet)
+      if (rec.buildingGroup && rec.buildingGroup.userData.update) {
+        rec.buildingGroup.userData.update(elapsed, dt);
+      }
+    }
+  }
+
+  function update(elapsed, dt) {
+    updateElevator(dt);
+    shaft.update(elapsed, dt, elevatorNormDepth, elevatorHasCargo);
+    updateProduction(dt);
+    updateResidents(elapsed, dt);
+    updateVisuals(elapsed, dt);
+
+    saveTimer += dt;
+    if (saveTimer >= 5.0) {
+      saveTimer = 0;
+      saveState();
+    }
+  }
+
+  return {
+    state,
+    plotRecords,
+    get selectedSlotId() {
+      return selectedSlotId;
+    },
+    get elevatorNormDepth() {
+      return elevatorNormDepth;
+    },
+    getInteractiveObjects(layer) {
+      return layer === 0 ? surfaceInteractive : cavernInteractive;
+    },
+    getUpgradeCost,
+    canAfford,
+    buildOnSlot,
+    upgradeSlot,
+    harvestSlot,
+    selectSlot,
+    markVisitedCavern,
+    resetProgress,
+    update,
+  };
+}

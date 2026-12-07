@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="theme-color" content="#cfeaf0" />
+  <title>地心微光 · 阶段一横屏 MVP</title>
+  <link rel="stylesheet" href="src/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./src/vendor/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="scene-canvas" aria-label="地心微光 3D 场景"></canvas>
+
+  <div id="hud" data-layer="0">
+    <!-- Top-Left: Compact single-row resource bar -->
+    <div class="resource-bar glass" aria-label="资源概览">
+      <div class="res-item" title="金币">
+        <span class="res-icon" data-svg="gold"></span>
+        <span class="res-label">金币</span>
+        <span class="res-val" id="res-gold">0</span>
+      </div>
+      <div class="res-item" title="木材">
+        <span class="res-icon" data-svg="wood"></span>
+        <span class="res-label">木材</span>
+        <span class="res-val" id="res-wood">0</span>
+      </div>
+      <div class="res-item" title="荧光菌">
+        <span class="res-icon" data-svg="mushroom"></span>
+        <span class="res-label">荧光菌</span>
+        <span class="res-val" id="res-mushroom">0</span>
+      </div>
+      <div class="res-item" title="琥珀树汁">
+        <span class="res-icon" data-svg="sap"></span>
+        <span class="res-label">树汁</span>
+        <span class="res-val" id="res-sap">0</span>
+      </div>
+    </div>
+
+    <!-- Top-Right: Subtle title watermark + reset button -->
+    <div class="top-right">
+      <div class="brand-pill glass"><strong>地心微光</strong>MVP</div>
+      <button class="icon-btn glass" id="reset-btn" title="重置进度" aria-label="重置进度">
+        <span data-svg="reset"></span>
+      </button>
+    </div>
+
+    <!-- Right-Edge Middle: Vertical Depth Ruler (0F / -1F) -->
+    <nav class="depth-ruler glass" aria-label="地层深度切换">
+      <div class="ruler-track" aria-hidden="true">
+        <div class="ruler-line"></div>
+        <div class="lift-dot" id="lift-indicator" title="升降梯当前位置"></div>
+      </div>
+      <div class="depth-buttons">
+        <button class="depth-btn active" id="depth-0" type="button">
+          <span class="depth-svg" data-svg="surface"></span>
+          <span class="depth-meta">
+            <strong>0F 地表</strong>
+            <small>林间大本营</small>
+          </span>
+        </button>
+        <button class="depth-btn" id="depth-1" type="button">
+          <span class="depth-svg" data-svg="cavern"></span>
+          <span class="depth-meta">
+            <strong>-1F 树根洞</strong>
+            <small>苔藓洞窟</small>
+          </span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Bottom-Center: Minimal single-line guided hint -->
+    <div class="quest-bar glass" id="quest-bar" role="status" aria-live="polite">
+      <span class="quest-dot" aria-hidden="true"></span>
+      <span id="quest-text">点击左侧【林间伐木营地】手动收割木材，或点击发光空地建造【营地木屋】</span>
+    </div>
+
+    <!-- Bottom Slide-Up Contextual Build / Inspect Drawer (hidden when idle) -->
+    <section class="action-drawer glass" id="action-drawer" aria-label="建造与设施管理">
+      <div class="drawer-header">
+        <div class="drawer-titles">
+          <h2 id="drawer-title">空地基座</h2>
+          <span id="drawer-sub">选择要建造的设施</span>
+        </div>
+        <button class="drawer-close" id="drawer-close" type="button" aria-label="关闭面板">
+          <span data-svg="close"></span>
+        </button>
+      </div>
+      <div id="drawer-body"></div>
+    </section>
+  </div>
+
+  <!-- Screen-space floating +1 harvest feedback -->
+  <div id="float-layer" aria-hidden="true"></div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
